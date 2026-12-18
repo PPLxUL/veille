@@ -1,0 +1,74 @@
+# ============================================================
+#  Configuration de l'outil de veille
+#  Modifier ce fichier pour ajouter une société, un destinataire
+#  ou changer un seuil. Aucune ligne de code à toucher.
+# ============================================================
+
+settings:
+  timezone: Europe/Paris
+  price_alert_pct: 5.0          # alerte si |variation du jour| >= 5 %
+  index_alert_pct: 2.0          # alerte si un indice bouge de plus de 2 %
+  news_lookback_hours: 48       # ignore les news plus anciennes au premier passage
+  push_min_importance: 2        # 3 = critique, 2 = importante, 1 = info (récap seulement)
+  morning_hour: 7               # heure du récap du matin (heure de Paris)
+
+notifications:
+  push:
+    channel: ntfy               # ntfy | telegram | none
+    ntfy_topic_env: NTFY_TOPIC  # nom du secret qui contient le topic ntfy (garder secret)
+    telegram_token_env: TELEGRAM_TOKEN
+    telegram_chat_env: TELEGRAM_CHAT_ID
+  email:
+    enabled: true
+    recipients_env: RECIPIENTS  # secret : adresses séparées par des virgules (jamais en clair ici)
+    smtp_host_env: SMTP_HOST
+    smtp_user_env: SMTP_USER
+    smtp_password_env: SMTP_PASSWORD
+    sender_env: SMTP_SENDER
+
+indices:
+  - { ticker: "^GSPC", name: "S&P 500" }
+  - { ticker: "^STOXX", name: "Stoxx Europe 600" }
+
+# ------------------------------------------------------------
+#  Sociétés suivies
+#  status: covered (alertes push) | peer (récap seulement)
+#  ticker: symbole Yahoo Finance (SU.PA, ENR.DE, VRT...)
+#  cik: identifiant SEC (sociétés US uniquement)
+#  aliases: noms utilisés pour filtrer les news
+#  feeds: flux RSS officiels (communiqués, site IR) si connus
+#  peers: tickers des peers à surveiller en récap
+# ------------------------------------------------------------
+companies:
+  - name: Vistra
+    ticker: VST
+    cik: "1692819"
+    status: covered
+    aliases: ["Vistra"]
+    feeds: []
+    peers: [CEG, NRG, TLN]
+
+  - name: NVIDIA
+    ticker: NVDA
+    cik: "1045810"
+    status: covered
+    aliases: ["Nvidia", "NVIDIA"]
+    feeds: []
+    peers: [AMD, AVGO, TSM]
+
+  - name: Euronext
+    ticker: ENX.PA
+    status: covered
+    aliases: ["Euronext"]
+    feeds: []
+    peers: [DB1.DE, LSEG.L]
+
+  # Peers (récap du matin seulement, pas de push)
+  - { name: Constellation Energy, ticker: CEG, status: peer, aliases: ["Constellation Energy"] }
+  - { name: NRG Energy, ticker: NRG, status: peer, aliases: ["NRG Energy"] }
+  - { name: Talen Energy, ticker: TLN, status: peer, aliases: ["Talen Energy"] }
+  - { name: AMD, ticker: AMD, status: peer, aliases: ["AMD", "Advanced Micro Devices"] }
+  - { name: Broadcom, ticker: AVGO, status: peer, aliases: ["Broadcom"] }
+  - { name: TSMC, ticker: TSM, status: peer, aliases: ["TSMC", "Taiwan Semiconductor"] }
+  - { name: Deutsche Börse, ticker: DB1.DE, status: peer, aliases: ["Deutsche Börse", "Deutsche Boerse"] }
+  - { name: LSEG, ticker: LSEG.L, status: peer, aliases: ["LSEG", "London Stock Exchange Group"] }

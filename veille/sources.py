@@ -1,0 +1,126 @@
+"""Collecteurs de données. Chaque fonction renvoie une liste de dicts simples.
+
+Sources :
+- SEC EDGAR (officiel, gratuit) : dépôts 8-K, 10-Q, 10-K des sociétés US
+- Flux RSS officiels (diffuseurs de communiqués, sites IR)
+- Google News RSS (presse, en complément)
+- Yahoo Finance via yfinance (cours, dates de résultats et de dividendes)
+- Finnhub (optionnel, clé gratuite) : calendrier de résultats
+"""
+import datetime as dt
+import os
+import time
+import urllib.parse
+
+import feedparser
+import requests
+
+# La SEC exige un User-Agent avec un contact. Mettez le vôtre dans le secret SEC_USER_AGENT.
+SEC_UA = os.environ.get("SEC_USER_AGENT", "Veille Equity Research contact@example.com")
+HTTP_TIMEOUT = 20
+
+SEC_ITEMS = {
+    "1.01": "accord important", "1.02": "fin d'accord important", "2.01": "acquisition/cession finalisée",
+    "2.02": "résultats", "2.05": "restructuration", "2.06": "dépréciation", "3.02": "émission d'actions",
+    "5.02": "changement de dirigeants", "5.07": "vote AG", "7.01": "communication (Reg FD)", "8.01": "autre événement",
+}
+SEC_FORMS = {"8-K", "10-Q", "10-K", "6-K", "20-F", "SC 13D", "S-4", "DEF 14A"}
+
+
+def _iso(struct_time):
+    if not struct_time:
+        return dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
+    return dt.datetime(*struct_time[:6], tzinfo=dt.timezone.utc).isoformat(timespec="seconds")
+
+
+# ---------------------------------------------------------------- SEC EDGAR
+def sec_filings(cik, ticker, limit=15):
+    cik10 = str(cik).zfill(10)
+    r = requests.get(f"https://data.sec.gov/submissions/CIK{cik10}.json",
+                     headers={"User-Agent": SEC_UA}, timeout=HTTP_TIMEOUT)
+    r.raise_for_status()
+    rec = r.json()["filings"]["recent"]
+    out = []
+    for i in range(min(limit, len(rec["form"]))):
+        form = rec["form"][i]
+        if form not in SEC_FORMS:
+            continue
+        items = [x.strip() for x in (rec.get("items", [""] * 999)[i] or "").split(",") if x.strip()]
+        labels = ", ".join(SEC_ITEMS.get(x, x) for x in items)
+        acc = rec["accessionNumber"][i].replace("-", "")
+        url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}/{rec['primaryDocument'][i]}"
+        title = f"{form}" + (f" (items {', '.join(items)} : {labels})" if items else "")
+        published = rec["acceptanceDateTime"][i] or rec["filingDate"][i]
+        out.append({"ticker": ticker, "source": "sec", "title": title, "url": url,
+                    "published": published.replace(".000Z", "+00:00")})
+    return out
+
+
+# ---------------------------------------------------------------- RSS
+def rss(url, ticker, source="rss"):
+    feed = feedparser.parse(url, agent=SEC_UA)
+    return [{"ticker": ticker, "source": source, "title": e.get("title", "").strip(),
+             "url": e.get("link"), "published": _iso(e.get("published_parsed") or e.get("updated_parsed"))}
+            for e in feed.entries]
+
+
+def google_news(name, ticker, days=2):
+    out = []
+    for hl, gl, ceid in (("fr", "FR", "FR:fr"), ("en-US", "US", "US:en")):
+        q = urllib.parse.quote(f'"{name}" when:{days}d')
+        url = f"https://news.google.com/rss/search?q={q}&hl={hl}&gl={gl}&ceid={ceid}"
+        out += rss(url, ticker, source="google_news")
+        time.sleep(1)
+    return out
+
+
+# ---------------------------------------------------------------- Cours
+def quotes(tickers):
+    """Renvoie {ticker: {"last": x, "prev_close": y, "change_pct": z}}."""
+    import yfinance as yf
+    res = {}
+    for t in tickers:
+        try:
+            fi = yf.Ticker(t).fast_info
+            last, prev = fi["last_price"], fi["previous_close"]
+            if last and prev:
+                res[t] = {"last": last, "prev_close": prev, "change_pct": (last / prev - 1) * 100}
+        except Exception as exc:  # une société en erreur ne bloque pas les autres
+            print(f"[cours] {t} : {exc}")
+    return res
+
+
+# ---------------------------------------------------------------- Calendrier société
+def company_calendar(ticker):
+    """Dates de résultats et de dividendes connues de Yahoo Finance."""
+    import yfinance as yf
+    events = []
+    try:
+        cal = yf.Ticker(ticker).calendar or {}
+    except Exception as exc:
+        print(f"[calendrier] {ticker} : {exc}")
+        return events
+    earn = cal.get("Earnings Date") or []
+    if earn:
+        d = earn[0]
+        # Yahoo donne une fourchette quand la date n'est pas confirmée
+        events.append({"type": "EARNINGS", "date": d.isoformat(), "confirmed": int(len(earn) == 1),
+                       "source": "yahoo"})
+    if cal.get("Ex-Dividend Date"):
+        events.append({"type": "EX_DIVIDEND", "date": cal["Ex-Dividend Date"].isoformat(), "confirmed": 1, "source": "yahoo"})
+    if cal.get("Dividend Date"):
+        events.append({"type": "DIVIDEND_PAY", "date": cal["Dividend Date"].isoformat(), "confirmed": 1, "source": "yahoo"})
+    return events
+
+
+def finnhub_earnings(ticker, days_ahead=200):
+    key = os.environ.get("FINNHUB_KEY")
+    if not key:
+        return []
+    today = dt.date.today()
+    r = requests.get("https://finnhub.io/api/v1/calendar/earnings", timeout=HTTP_TIMEOUT,
+                     params={"from": today.isoformat(), "to": (today + dt.timedelta(days=days_ahead)).isoformat(),
+                             "symbol": ticker, "token": key})
+    r.raise_for_status()
+    return [{"type": "EARNINGS", "date": e["date"], "confirmed": 0, "source": "finnhub",
+             "hour": e.get("hour")} for e in r.json().get("earningsCalendar", [])]
