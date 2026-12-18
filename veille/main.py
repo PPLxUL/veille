@@ -37,16 +37,21 @@ def now_utc():
 
 # ------------------------------------------------------------------ NEWS
 def collect_company(c, lookback_days):
+    """Chaque source est isolée : si l'une échoue, les autres continuent."""
     items = []
-    try:
-        if c.get("cik"):
-            items += sources.sec_filings(c["cik"], c["ticker"])
-        for url in c.get("feeds") or []:
-            items += sources.rss(url, c["ticker"])
-        news = sources.google_news(c["name"], c["ticker"], days=lookback_days)
-        items += [n for n in news if classify.mentions_company(n["title"], c.get("aliases") or [c["name"]])]
-    except Exception as exc:
-        print(f"[news] {c['ticker']} : {exc}")
+    jobs = []
+    if c.get("cik"):
+        jobs.append(("sec", lambda: sources.sec_filings(c["cik"], c["ticker"])))
+    for url in c.get("feeds") or []:
+        jobs.append(("rss", lambda url=url: sources.rss(url, c["ticker"])))
+    aliases = c.get("aliases") or [c["name"]]
+    jobs.append(("google_news", lambda: [n for n in sources.google_news(c["name"], c["ticker"], days=lookback_days)
+                                         if classify.mentions_company(n["title"], aliases)]))
+    for label, job in jobs:
+        try:
+            items += job()
+        except Exception as exc:
+            print(f"[news] {c['ticker']} {label} : {exc}")
     return items
 
 
