@@ -153,6 +153,10 @@ create policy "mon profil" on profiles     for all    to authenticated using (us
 drop policy if exists "mes appareils" on push_subscriptions;
 create policy "mes appareils" on push_subscriptions for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 
+-- Accès API : les règles ci-dessus filtrent ensuite ligne par ligne
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to authenticated, service_role;
+
 drop policy if exists "lecture connectée" on app_config;
 create policy "lecture connectée" on app_config for select to authenticated using (true);
 
