@@ -67,7 +67,7 @@ create table if not exists profiles (
   display_name      text,
   -- niveau par catégorie : 'push' (notification), 'recap' (fil + récap seulement), 'off' (masqué)
   category_levels   jsonb not null default '{"resultats":"push","guidance":"push","ma":"push","dirigeants":"push",
-                       "notation":"recap","contrat":"recap","capital":"recap","juridique":"recap","evenement":"recap","autre":"recap"}',
+                       "notation":"recap","contrat":"recap","capital":"recap","juridique":"recap","restructuration":"recap","evenement":"recap","autre":"recap"}',
   official_only     boolean not null default true,   -- push seulement pour les communiqués officiels (SEC, IR)
   price_alerts      boolean not null default true,
   earnings_reminder boolean not null default true,   -- rappel la veille des résultats

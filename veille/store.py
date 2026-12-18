@@ -80,10 +80,20 @@ class SupabaseStore:
         return self._post("news", list(uniq.values()), on_conflict="id", ignore=True, returning=True)
 
     def news_since(self, since_iso):
-        return self._get("news", {"created_at": f"gte.{since_iso}", "order": "importance.desc,published.desc", "limit": "500"})
+        return self._get("news", {"created_at": f"gte.{since_iso}", "order": "importance.desc,published.desc", "limit": "5000"})
 
     def important_news(self):
         return self._get("news", {"importance": "gte.2", "order": "published.asc", "limit": "5000"})
+
+    def update_news(self, rows):
+        cols = ("id", "ticker", "source", "title", "url", "published", "category", "importance")
+        self._post("news", [{k: r[k] for k in cols} for r in rows], on_conflict="id")
+
+    def delete_news(self, ids):
+        for i in range(0, len(ids), 100):
+            chunk = ",".join(f'"{x}"' for x in ids[i:i + 100])
+            r = requests.delete(f"{self.base}/news", headers=self.h, params={"id": f"in.({chunk})"}, timeout=30)
+            r.raise_for_status()
 
     # -- événements
     def upsert_events(self, events):
@@ -171,6 +181,15 @@ class SqliteStore:
 
     def important_news(self):
         return self._rows("SELECT * FROM news WHERE importance>=2 ORDER BY published")
+
+    def update_news(self, rows):
+        self.con.executemany("UPDATE news SET category=?, importance=? WHERE id=?",
+                             [(r["category"], r["importance"], r["id"]) for r in rows])
+        self.con.commit()
+
+    def delete_news(self, ids):
+        self.con.executemany("DELETE FROM news WHERE id=?", [(i,) for i in ids])
+        self.con.commit()
 
     def upsert_events(self, events):
         for e in events:

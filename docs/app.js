@@ -7,7 +7,7 @@ const sb = createClient(CFG.supabaseUrl, CFG.supabaseAnonKey);
 const CATEGORIES = {
   resultats: "Résultats", guidance: "Guidance", ma: "M&A", dirigeants: "Dirigeants",
   notation: "Analystes / notation", contrat: "Contrats", capital: "Capital / dividende",
-  juridique: "Juridique", evenement: "Événements", autre: "Autres",
+  juridique: "Juridique", restructuration: "Restructuration", evenement: "Événements", autre: "Autres",
 };
 const EVENT_TYPES = {
   EARNINGS: "📊 Résultats", EX_DIVIDEND: "💶 Détachement du dividende", DIVIDEND_PAY: "💶 Paiement du dividende",

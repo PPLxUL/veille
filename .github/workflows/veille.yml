@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: "Commande (news, prices, calendar, reminders, morning, reactions)"
+        description: "Commande (news, prices, calendar, reminders, morning, reactions, reclassify)"
         default: news
 
 permissions:

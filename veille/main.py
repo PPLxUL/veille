@@ -5,6 +5,7 @@
     python -m veille calendar   # dates de résultats, dividendes, macro + docs/calendar.ics
     python -m veille reminders  # rappels de la veille (résultats, Fed, BCE), à lancer vers 18h
     python -m veille morning    # récap du matin par mail (optionnel)
+    python -m veille reclassify # applique les nouvelles règles de classement aux news des 90 derniers jours
     python -m veille reactions  # data/reactions.csv : news importantes + réaction du cours J et J+1
     python -m veille loop       # tout en continu (machine allumée en permanence)
 """
@@ -25,7 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PARIS = ZoneInfo("Europe/Paris")
 CATEGORY_FR = {"ma": "M&A", "guidance": "Guidance", "resultats": "Résultats", "dirigeants": "Dirigeants",
                "notation": "Analystes / notation", "contrat": "Contrat", "capital": "Capital / dividende",
-               "juridique": "Juridique", "evenement": "Événement", "autre": "Autre"}
+               "juridique": "Juridique", "restructuration": "Restructuration", "evenement": "Événement", "autre": "Autre"}
 
 
 def load_config():
@@ -221,6 +222,22 @@ def run_reactions(cfg, store):
     print(f"[réactions] {len(rows)} lignes écrites dans {out}")
 
 
+# ------------------------------------------------------------------ RECLASSEMENT (après un changement de règles)
+def run_reclassify(cfg, store):
+    rows = store.news_since((now_utc() - dt.timedelta(days=90)).isoformat())
+    changed, noise = [], []
+    for r in rows:
+        if r["source"] == "google_news" and any(p.search(r["title"]) for p in classify.NOISE):
+            noise.append(r["id"])
+            continue
+        cat, imp = classify.classify(r["title"], r["source"])
+        if (cat, imp) != (r["category"], r["importance"]):
+            changed.append({**r, "category": cat, "importance": imp})
+    store.update_news(changed)
+    store.delete_news(noise)
+    print(f"[reclassement] {len(rows)} news relues, {len(changed)} reclassées, {len(noise)} supprimées (bruit)")
+
+
 # ------------------------------------------------------------------ BOUCLE CONTINUE
 def run_loop(cfg, store):
     last_prices = last_cal = 0.0
@@ -240,7 +257,7 @@ def run_loop(cfg, store):
 
 
 COMMANDS = {"news": run_news, "prices": run_prices, "calendar": run_calendar, "reminders": run_reminders,
-            "morning": run_morning, "reactions": run_reactions, "loop": run_loop}
+            "morning": run_morning, "reactions": run_reactions, "reclassify": run_reclassify, "loop": run_loop}
 
 
 def main():
