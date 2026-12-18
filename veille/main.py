@@ -1,5 +1,6 @@
 """Moteur de collecte de Vela. Usage :
 
+    python -m veille tick       # news + cours (déclenché toutes les 5 min par cron-job.org)
     python -m veille news       # news + communiqués ; push selon les réglages de chacun
     python -m veille prices     # seuils de cours (par société) et indices
     python -m veille calendar   # dates de résultats, dividendes, macro + docs/calendar.ics
@@ -105,14 +106,14 @@ def run_prices(cfg, store):
     if today.weekday() >= 5:
         print("[cours] week-end, rien à faire")
         return
-    companies = {c["ticker"]: c for c in store.companies() if c.get("status") == "covered"}
+    companies = {c["ticker"]: c for c in store.companies()}  # cours de tout le monde, alertes seulement pour les couvertes
     idx = {i["ticker"]: i for i in cfg.get("indices", [])}
     q = sources.quotes(list(companies) + list(idx))
     for t, v in q.items():
         chg = v["change_pct"]
         store.upsert_price(t, today.isoformat(), v["last"], chg)
         limit = float(cfg["settings"]["index_alert_pct"] if t in idx else companies[t].get("price_alert_pct") or 5)
-        if abs(chg) < limit:
+        if abs(chg) < limit or (t in companies and companies[t].get("status") != "covered"):
             continue
         direction = "up" if chg > 0 else "down"
         if store.add_price_alert(t, today.isoformat(), direction, chg):
@@ -266,7 +267,13 @@ def run_loop(cfg, store):
         time.sleep(120)
 
 
-COMMANDS = {"news": run_news, "prices": run_prices, "calendar": run_calendar, "reminders": run_reminders,
+def run_tick(cfg, store):
+    """Passage court lancé toutes les 5 minutes : news puis cours."""
+    run_news(cfg, store)
+    run_prices(cfg, store)
+
+
+COMMANDS = {"tick": run_tick, "news": run_news, "prices": run_prices, "calendar": run_calendar, "reminders": run_reminders,
             "morning": run_morning, "reactions": run_reactions, "reclassify": run_reclassify, "loop": run_loop}
 
 
