@@ -21,7 +21,7 @@ HTTP_TIMEOUT = 20
 
 SEC_ITEMS = {
     "1.01": "accord important", "1.02": "fin d'accord important", "2.01": "acquisition/cession finalisée",
-    "2.02": "résultats", "2.05": "restructuration", "2.06": "dépréciation", "3.02": "émission d'actions",
+    "2.02": "résultats", "2.03": "nouvelle dette", "2.05": "restructuration", "2.06": "dépréciation", "3.02": "émission d'actions",
     "5.02": "changement de dirigeants", "5.07": "vote AG", "7.01": "communication (Reg FD)", "8.01": "autre événement",
 }
 SEC_FORMS = {"8-K", "10-Q", "10-K", "6-K", "20-F", "SC 13D", "S-4", "DEF 14A"}
@@ -45,7 +45,7 @@ def sec_filings(cik, ticker, limit=15):
         form = rec["form"][i]
         if form not in SEC_FORMS:
             continue
-        items = [x.strip() for x in (rec.get("items", [""] * 999)[i] or "").split(",") if x.strip()]
+        items = [x.strip() for x in (rec.get("items", [""] * 999)[i] or "").split(",") if x.strip() and x.strip() != "9.01"]
         labels = ", ".join(SEC_ITEMS.get(x, x) for x in items)
         acc = rec["accessionNumber"][i].replace("-", "")
         url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}/{rec['primaryDocument'][i]}"

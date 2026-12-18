@@ -64,7 +64,9 @@ def run_news(cfg, con):
         for it in collect_company(c, lookback_days=2):
             if not it["title"]:
                 continue
-            it["id"] = db.make_id(it["ticker"], it["url"] or it["title"])
+            # Google News change ses liens d'un passage à l'autre : on dédoublonne sur le titre
+            key = it["title"].rsplit(" - ", 1)[0].lower() if it["source"] == "google_news" else (it["url"] or it["title"])
+            it["id"] = db.make_id(it["ticker"], key)
             it["category"], it["importance"] = classify.classify(it["title"], it["source"])
             if not db.insert_news(con, it):
                 continue
