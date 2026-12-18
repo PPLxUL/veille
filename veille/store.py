@@ -66,6 +66,11 @@ class SupabaseStore:
     def companies(self):
         return self._get("companies", {"active": "eq.true", "order": "status,name"})
 
+    def update_company(self, ticker, patch):
+        r = requests.patch(f"{self.base}/companies", headers=self.h, params={"ticker": f"eq.{ticker}"},
+                           data=json.dumps(patch), timeout=30)
+        r.raise_for_status()
+
     # -- news
     def news_count(self, ticker):
         r = requests.get(f"{self.base}/news", headers={**self.h, "Prefer": "count=exact", "Range": "0-0"},
@@ -166,6 +171,9 @@ class SqliteStore:
         cfg = yaml.safe_load((ROOT / "config/config.yaml").read_text(encoding="utf-8"))
         return [{"price_alert_pct": cfg["settings"]["price_alert_pct"], "feeds": [], "peers": [], "cik": None, **c}
                 for c in cfg["companies"]]
+
+    def update_company(self, ticker, patch):
+        pass
 
     def news_count(self, ticker):
         return self.con.execute("SELECT COUNT(*) FROM news WHERE ticker=?", (ticker,)).fetchone()[0]

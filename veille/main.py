@@ -59,6 +59,16 @@ def collect_company(c, lookback_days):
 def run_news(cfg, store):
     cutoff = now_utc() - dt.timedelta(hours=cfg["settings"]["news_lookback_hours"])
     for c in store.companies():
+        # Société US ajoutée depuis l'app sans CIK : on le retrouve automatiquement
+        if not c.get("cik") and c["ticker"].replace("-", "").isalpha():
+            try:
+                cik = sources.sec_cik_for(c["ticker"])
+                if cik:
+                    store.update_company(c["ticker"], {"cik": cik})
+                    c["cik"] = cik
+                    print(f"[news] {c['ticker']} : CIK SEC trouvé ({cik})")
+            except Exception as exc:
+                print(f"[news] {c['ticker']} : recherche CIK impossible ({exc})")
         first_run = store.news_count(c["ticker"]) == 0
         items = []
         for it in collect_company(c, lookback_days=2):

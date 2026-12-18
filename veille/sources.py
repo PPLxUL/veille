@@ -56,6 +56,18 @@ def sec_filings(cik, ticker, limit=15):
     return out
 
 
+_SEC_TICKERS = {}
+
+
+def sec_cik_for(ticker):
+    """CIK SEC d'un ticker US (ex. NVDA -> 1045810), None si introuvable."""
+    if not _SEC_TICKERS:
+        r = requests.get("https://www.sec.gov/files/company_tickers.json", headers={"User-Agent": SEC_UA}, timeout=HTTP_TIMEOUT)
+        r.raise_for_status()
+        _SEC_TICKERS.update({v["ticker"].upper(): str(v["cik_str"]) for v in r.json().values()})
+    return _SEC_TICKERS.get(ticker.upper().replace("-", "."), _SEC_TICKERS.get(ticker.upper()))
+
+
 # ---------------------------------------------------------------- RSS
 def rss(url, ticker, source="rss"):
     feed = feedparser.parse(url, agent=SEC_UA)

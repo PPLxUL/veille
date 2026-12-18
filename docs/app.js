@@ -248,25 +248,23 @@ function companyForm(c) {
   const isNew = !c;
   c = c || { status: "covered", price_alert_pct: 5, aliases: [], peers: [] };
   openModal(isNew ? "Ajouter une société" : "Modifier " + c.name, `<form class="form" id="company-form">
+    ${isNew ? `<label>Rechercher une société (nom ou ticker)<input id="co-search" placeholder="Schneider, Siemens Energy, NVDA..." autocomplete="off"></label>
+      <div id="co-suggest" class="suggest"></div>` : ""}
     <label>Nom<input name="name" required value="${esc(c.name || "")}" placeholder="Schneider Electric"></label>
-    <label>Ticker Yahoo Finance<input name="ticker" required ${isNew ? "" : "readonly"} value="${esc(c.ticker || "")}" placeholder="SU.PA, NVDA, ENR.DE...">
-      <a class="small" id="yahoo-help" href="#" target="_blank" rel="noopener">Trouver le ticker sur Yahoo Finance ↗</a></label>
+    <label>Ticker Yahoo Finance<input name="ticker" required ${isNew ? "" : "readonly"} value="${esc(c.ticker || "")}" placeholder="SU.PA, NVDA, ENR.DE..."></label>
     <label>Statut<select name="status">
       <option value="covered" ${c.status === "covered" ? "selected" : ""}>Couverte (alertes)</option>
       <option value="peer" ${c.status === "peer" ? "selected" : ""}>Peer (fil seulement)</option></select></label>
     <label>Seuil d'alerte de cours (± % sur la journée)<input name="price_alert_pct" type="number" step="0.5" min="1" value="${Number(c.price_alert_pct)}"></label>
     <label>Noms utilisés dans la presse (séparés par des virgules)<input name="aliases" value="${esc((c.aliases || []).join(", "))}" placeholder="Schneider Electric, Schneider"></label>
     <label>Peers (tickers séparés par des virgules)<input name="peers" value="${esc((c.peers || []).join(", "))}" placeholder="ABBN.SW, LR.PA"></label>
-    <label>CIK SEC (sociétés US, optionnel)<input name="cik" value="${esc(c.cik || "")}" placeholder="1045810">
-      <a class="small" href="https://www.sec.gov/search-filings" target="_blank" rel="noopener">Chercher le CIK ↗</a></label>
+    <label>CIK SEC (sociétés US : trouvé automatiquement si vide)<input name="cik" value="${esc(c.cik || "")}" placeholder="automatique"></label>
     <label>Flux RSS officiels (un par ligne, optionnel)<textarea name="feeds" rows="2">${esc((c.feeds || []).join("\n"))}</textarea></label>
+    <p id="company-error" class="error small"></p>
     <button class="btn primary">${isNew ? "Ajouter" : "Enregistrer"}</button>
     ${isNew ? "" : `<button type="button" class="btn danger" id="company-delete">Retirer de la veille</button>`}
   </form>`);
-  const nameInput = $("#company-form [name=name]");
-  const help = $("#yahoo-help");
-  const updHelp = () => (help.href = "https://finance.yahoo.com/lookup?s=" + encodeURIComponent(nameInput.value || ""));
-  nameInput.oninput = updHelp; updHelp();
+  if (isNew) setupCompanySearch();
   const list = (s) => s.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
   $("#company-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -274,7 +272,9 @@ function companyForm(c) {
     const row = { ticker: f.ticker.trim().toUpperCase(), name: f.name.trim(), status: f.status, price_alert_pct: Number(f.price_alert_pct) || 5,
       aliases: list(f.aliases).length ? list(f.aliases) : [f.name.trim()], peers: list(f.peers).map((t) => t.toUpperCase()),
       cik: f.cik.trim() || null, feeds: list(f.feeds), active: true };
-    await q(sb.from("companies").upsert(row));
+    if (!/^[A-Z0-9.^=-]{1,15}$/.test(row.ticker)) { $("#company-error").textContent = "Ticker invalide : choisissez une société dans la recherche."; return; }
+    const { error } = await sb.from("companies").upsert(row);
+    if (error) { $("#company-error").textContent = "Ajout impossible : " + error.message; return; }
     closeModal();
     toast(isNew ? `${row.name} ajoutée : premières news d'ici 10 minutes` : "Enregistré");
     await loadCompanies(); renderCompanies();
@@ -282,6 +282,38 @@ function companyForm(c) {
   if (!isNew) $("#company-delete").onclick = async () => {
     await q(sb.from("companies").update({ active: false }).eq("ticker", c.ticker));
     closeModal(); toast(c.name + " retirée"); await loadCompanies(); renderCompanies();
+  };
+}
+
+function setupCompanySearch() {
+  const input = $("#co-search"), box = $("#co-suggest");
+  let timer, seq = 0;
+  input.oninput = () => {
+    clearTimeout(timer);
+    const term = input.value.trim();
+    if (term.length < 2) { box.innerHTML = ""; return; }
+    timer = setTimeout(async () => {
+      const my = ++seq;
+      box.innerHTML = `<div class="muted small">Recherche…</div>`;
+      const { data, error } = await sb.functions.invoke("search", { body: { q: term } });
+      if (my !== seq) return;
+      if (error || !Array.isArray(data)) {
+        box.innerHTML = `<div class="muted small">Recherche indisponible pour le moment. Saisissez le nom et le ticker à la main
+          (<a href="https://finance.yahoo.com/lookup?s=${encodeURIComponent(term)}" target="_blank" rel="noopener">trouver le ticker ↗</a>).</div>`;
+        return;
+      }
+      if (!data.length) { box.innerHTML = `<div class="muted small">Aucun résultat.</div>`; return; }
+      box.innerHTML = data.map((r, i) => `<button type="button" class="suggest-item" data-i="${i}">
+        <b>${esc(r.name)}</b><span>${esc(r.ticker)} · ${esc(r.exchange)}</span></button>`).join("");
+      box.querySelectorAll(".suggest-item").forEach((b) => (b.onclick = () => {
+        const r = data[Number(b.dataset.i)];
+        const clean = r.name.replace(/\s+(S\.?A\.?|SE|N\.?V\.?|AG|plc|PLC|Inc\.?|Corp(oration)?\.?|Co\.?|Ltd\.?|Holdings?|Group)$/i, "").replace(/,$/, "").trim();
+        $("#company-form [name=name]").value = clean;
+        $("#company-form [name=ticker]").value = r.ticker;
+        $("#company-form [name=aliases]").value = clean;
+        box.innerHTML = `<div class="small">✓ ${esc(r.name)} (${esc(r.ticker)}, ${esc(r.exchange)}) sélectionnée</div>`;
+      }));
+    }, 300);
   };
 }
 
