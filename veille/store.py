@@ -41,7 +41,9 @@ def get_store():
 class SupabaseStore:
     def __init__(self, url, key):
         self.base = url.rstrip("/") + "/rest/v1"
-        self.h = {"apikey": key, "Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+        self.h = {"apikey": key, "Content-Type": "application/json"}
+        if not key.startswith("sb_"):  # anciennes clés JWT : aussi en Bearer ; nouvelles clés sb_secret_ : apikey seul
+            self.h["Authorization"] = f"Bearer {key}"
 
     # -- utilitaires
     def _get(self, table, params):
