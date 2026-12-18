@@ -1,16 +1,16 @@
-# Planification gratuite sur GitHub Actions (heures en UTC ; Paris = UTC+1 l'hiver, UTC+2 l'été).
-# GitHub peut retarder une tâche de quelques minutes : pour une réactivité de 1 à 2 minutes,
-# utilisez plutôt "python -m veille loop" sur une machine allumée en permanence.
+# Moteur de collecte de Vela, planifié gratuitement sur GitHub Actions.
+# Heures en UTC (Paris = UTC+1 l'hiver, UTC+2 l'été). GitHub peut retarder une tâche de quelques minutes.
 name: veille
 on:
   schedule:
-    - cron: "*/10 6-21 * * 1-5"   # news + cours toutes les 10 min en semaine, 7h-22h Paris
-    - cron: "0 */3 * * 0,6"       # news toutes les 3 h le week-end
-    - cron: "15 5 * * *"          # calendrier + récap du matin : 6h15 Paris l hiver, 7h15 l été
+    - cron: "*/10 6-21 * * 1-5"   # news + cours toutes les 10 min en semaine
+    - cron: "0 */2 * * 0,6"       # news toutes les 2 h le week-end
+    - cron: "15 5 * * *"          # calendrier + récap du matin
+    - cron: "0 17 * * *"          # rappels de la veille (18h Paris l'hiver, 19h l'été)
   workflow_dispatch:
     inputs:
       command:
-        description: "Commande à lancer (news, prices, calendar, morning, reactions)"
+        description: "Commande (news, prices, calendar, reminders, morning, reactions)"
         default: news
 
 permissions:
@@ -25,10 +25,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      SUPABASE_URL: ${{ vars.SUPABASE_URL }}   # remplacé par l URL du projet une fois connue
+      SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
       SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
-      NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-      TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
-      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       SMTP_HOST: ${{ secrets.SMTP_HOST }}
       SMTP_USER: ${{ secrets.SMTP_USER }}
       SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
@@ -44,22 +43,18 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Lancer
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            python -m veille ${{ github.event.inputs.command }}
-          elif [ "${{ github.event.schedule }}" = "15 5 * * *" ]; then
-            python -m veille calendar
-            python -m veille news
-            python -m veille morning
-          elif [ "${{ github.event.schedule }}" = "*/10 6-21 * * 1-5" ]; then
-            python -m veille news
-            python -m veille prices
-          else
-            python -m veille news
-          fi
-      - name: Sauvegarder la base et le calendrier
+          case "${{ github.event_name }}:${{ github.event.schedule }}" in
+            workflow_dispatch:*)          python -m veille ${{ github.event.inputs.command }} ;;
+            "schedule:15 5 * * *")        python -m veille calendar; python -m veille news; python -m veille morning ;;
+            "schedule:0 17 * * *")        python -m veille reminders ;;
+            "schedule:*/10 6-21 * * 1-5") python -m veille news; python -m veille prices ;;
+            *)                            python -m veille news ;;
+          esac
+      - name: Sauvegarder le calendrier (et la base locale si Supabase n'est pas branché)
         run: |
           git config user.name "veille-bot"
           git config user.email "veille-bot@users.noreply.github.com"
-          git add data/veille.db docs/calendar.ics 2>/dev/null || true
+          git add docs/calendar.ics 2>/dev/null || true
+          if [ -z "$SUPABASE_URL" ]; then git add data/veille.db 2>/dev/null || true; fi
           git diff --cached --quiet || git commit -m "veille: mise à jour $(date -u +%FT%RZ)"
           git pull --rebase -X theirs && git push

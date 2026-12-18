@@ -13,11 +13,6 @@ settings:
   morning_hour: 7               # heure du récap du matin (heure de Paris)
 
 notifications:
-  push:
-    channel: ntfy               # ntfy | telegram | none
-    ntfy_topic_env: NTFY_TOPIC  # nom du secret qui contient le topic ntfy (garder secret)
-    telegram_token_env: TELEGRAM_TOKEN
-    telegram_chat_env: TELEGRAM_CHAT_ID
   email:
     enabled: true
     recipients_env: RECIPIENTS  # secret : adresses séparées par des virgules (jamais en clair ici)
@@ -31,6 +26,8 @@ indices:
   - { ticker: "^STOXX", name: "Stoxx Europe 600" }
 
 # ------------------------------------------------------------
+#  Sociétés : en production elles sont gérées dans l'app Vela (table companies).
+#  Cette liste ne sert qu'aux tests hors ligne et à l'usage local sans Supabase.
 #  Sociétés suivies
 #  status: covered (alertes push) | peer (récap seulement)
 #  ticker: symbole Yahoo Finance (SU.PA, ENR.DE, VRT...)

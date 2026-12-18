@@ -1,6 +1,7 @@
 -- ============================================================
 --  Vela : schéma de la base Supabase
 --  À coller dans Supabase > SQL Editor > New query > Run
+--  Peut être relancé sans risque (aucune donnée n'est effacée).
 -- ============================================================
 
 -- Sociétés suivies (gérées depuis l'app)
@@ -94,6 +95,18 @@ create table if not exists notifications_log (
   primary key (user_id, key)
 );
 
+-- Configuration de l'app (clé publique des notifications...) lisible par les connectés
+create table if not exists app_config (
+  key   text primary key,
+  value text not null
+);
+-- Secrets générés par le moteur (clé privée des notifications). Aucune règle d'accès :
+-- seule la clé service (moteur de collecte) peut les lire.
+create table if not exists app_secrets (
+  key   text primary key,
+  value text not null
+);
+
 -- Profil créé automatiquement à l'inscription
 create or replace function public.handle_new_user() returns trigger
 language plpgsql security definer set search_path = public as $$
@@ -118,16 +131,30 @@ alter table price_alerts       enable row level security;
 alter table profiles           enable row level security;
 alter table push_subscriptions enable row level security;
 alter table notifications_log  enable row level security;
+alter table app_config         enable row level security;
+alter table app_secrets        enable row level security;
 
+drop policy if exists "lecture connectée" on companies;
 create policy "lecture connectée" on companies    for select to authenticated using (true);
+drop policy if exists "gestion connectée" on companies;
 create policy "gestion connectée" on companies    for all    to authenticated using (true) with check (true);
+drop policy if exists "lecture connectée" on news;
 create policy "lecture connectée" on news         for select to authenticated using (true);
+drop policy if exists "lecture connectée" on events;
 create policy "lecture connectée" on events       for select to authenticated using (true);
-create policy "ajout manuel"      on events       for all    to authenticated using (type = 'CUSTOM') with check (type = 'CUSTOM');
+drop policy if exists "ajout manuel" on events;
+create policy "ajout manuel" on events       for all    to authenticated using (type = 'CUSTOM') with check (type = 'CUSTOM');
+drop policy if exists "lecture connectée" on prices;
 create policy "lecture connectée" on prices       for select to authenticated using (true);
+drop policy if exists "lecture connectée" on price_alerts;
 create policy "lecture connectée" on price_alerts for select to authenticated using (true);
-create policy "mon profil"        on profiles     for all    to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
-create policy "mes appareils"     on push_subscriptions for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "mon profil" on profiles;
+create policy "mon profil" on profiles     for all    to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+drop policy if exists "mes appareils" on push_subscriptions;
+create policy "mes appareils" on push_subscriptions for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "lecture connectée" on app_config;
+create policy "lecture connectée" on app_config for select to authenticated using (true);
 
 -- ------------------------------------------------------------
 --  Sociétés de départ
