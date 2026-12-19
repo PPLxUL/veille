@@ -10,8 +10,8 @@ const CATEGORIES = {
   juridique: "Juridique", restructuration: "Restructuration", evenement: "Événements", autre: "Autres",
 };
 const EVENT_TYPES = {
-  EARNINGS: "📊 Résultats", EX_DIVIDEND: "💶 Détachement du dividende", DIVIDEND_PAY: "💶 Paiement du dividende",
-  AGM: "🗳️ Assemblée générale", FED: "🏦 Fed", BCE: "🏦 BCE", CUSTOM: "📌",
+  EARNINGS: "Résultats", EX_DIVIDEND: "Détachement du dividende", DIVIDEND_PAY: "Paiement du dividende",
+  AGM: "Assemblée générale", FED: "Réserve fédérale", BCE: "BCE", CUSTOM: "Événement",
 };
 const OFFICIAL = new Set(["sec", "rss"]);
 // Presse reconnue (doit correspondre à veille/sources.py)
@@ -28,6 +28,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const nameOf = (t) => state.companies.find((c) => c.ticker === t)?.name || t || "";
 const fmtDay = (d) => new Date(d).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
 const fmtTime = (d) => new Date(d).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+const fmtNum = (v, d = 2) => Number(v).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtChg = (v) => v == null ? "" : `${v > 0 ? "▲" : v < 0 ? "▼" : ""} ${v > 0 ? "+" : ""}${fmtNum(v, 1)} %`.trim();
+const dir = (v) => (v == null || Math.abs(v) < 0.05 ? "flat" : v > 0 ? "up" : "down");
+const INDEX_NAMES = { "^GSPC": "S&P 500", "^STOXX": "Stoxx 600" };
 const todayISO = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Paris" });
 
 function toast(msg) {
@@ -86,7 +90,8 @@ function show(view) {
   window.scrollTo(0, 0);
 }
 $("#refresh").onclick = async () => {
-  await loadCompanies();
+  $("#refresh").classList.add("spin");
+  try { await loadCompanies(); } finally { $("#refresh").classList.remove("spin"); }
   show(document.querySelector(".tabbar button.active").dataset.view);
   toast("Actualisé");
 };
@@ -125,16 +130,30 @@ document.querySelectorAll("#imp-chips .chip").forEach((c) => (c.onclick = () => 
 
 function newsCard(n) {
   const official = OFFICIAL.has(n.source);
-  return `<a class="news imp-${n.importance}" href="${esc(n.url)}" target="_blank" rel="noopener">
+  const src = official ? (n.source === "sec" ? "SEC" : "Communiqué") : (n.publisher || "Presse");
+  return `<a class="news imp-${n.importance}" href="${esc(n.url)}" target="_blank" rel="noopener"><span class="bar"></span><div>
     <div class="meta"><span class="company">${esc(nameOf(n.ticker))}</span>
-      <span class="badge cat">${esc(CATEGORIES[n.category] || n.category)}</span>
-      <span class="badge ${official ? "official" : ""}">${esc(official ? (n.source === "sec" ? "SEC" : "Communiqué") : (n.publisher || "Presse"))}</span>
-      <span>${n.published ? fmtTime(n.published) : ""}</span></div>
-    <div>${esc(n.title)}</div></a>`;
+      <span class="tag ${official ? "official" : ""}">${esc(src)}</span>
+      <span class="tag">${esc(CATEGORIES[n.category] || n.category)}</span>
+      <span class="time">${n.published ? fmtTime(n.published) : ""}</span></div>
+    <div class="title">${esc(n.title)}</div></div></a>`;
+}
+
+function renderMarket() {
+  const covered = state.companies.filter((c) => c.status === "covered").map((c) => c.ticker);
+  const items = [...Object.keys(INDEX_NAMES), ...covered].filter((t) => state.prices[t]);
+  $("#market").innerHTML = items.map((t) => {
+    const p = state.prices[t], chg = p.change_pct == null ? null : Number(p.change_pct);
+    return `<div class="quote ${covered.includes(t) ? "covered" : ""}"><div class="q-name">${esc(INDEX_NAMES[t] || nameOf(t))}</div>
+      <div class="q-val">${p.close != null ? fmtNum(p.close, INDEX_NAMES[t] ? 0 : 2) : "–"}</div>
+      <div class="chg ${dir(chg)} small">${fmtChg(chg)}</div></div>`;
+  }).join("");
 }
 
 async function renderFeed() {
   const list = $("#feed-list");
+  renderMarket();
+  if (!list.children.length) list.innerHTML = '<div class="skeleton"></div>'.repeat(5);
   let query = sb.from("news").select("*").gte("importance", state.minImp).order("published", { ascending: false }).limit(300);
   if ($("#feed-company").value) query = query.eq("ticker", $("#feed-company").value);
   if ($("#feed-category").value) query = query.eq("category", $("#feed-category").value);
@@ -147,10 +166,10 @@ async function renderFeed() {
   let html = "", day = "";
   for (const n of rows) {
     const d = n.published ? fmtDay(n.published) : "";
-    if (d !== day) { html += `<div class="day">${esc(d)}</div>`; day = d; }
+    if (d !== day) { html += `${day ? "</div>" : ""}<div class="day">${esc(d)}</div><div class="reveal">`; day = d; }
     html += newsCard(n);
   }
-  list.innerHTML = html;
+  list.innerHTML = html + "</div>";
 }
 
 // ------------------------------------------------------------------ AGENDA
@@ -173,12 +192,13 @@ async function renderAgenda() {
     const d = new Date(e.date + "T12:00:00");
     const m = d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
     if (m !== month) { html += `<div class="day">${esc(m)}</div>`; month = m; }
-    const label = e.ticker ? `${EVENT_TYPES[e.type] || e.type} ${esc(nameOf(e.ticker))}` : `${EVENT_TYPES[e.type] || ""} ${esc(e.title)}`;
-    const sub = [e.time ? e.time + " (Paris)" : "", e.ticker && !e.confirmed ? "date estimée" : "", e.type === "CUSTOM" ? esc(e.title) : ""]
-      .filter(Boolean).join(" · ");
-    html += `<div class="event"><div class="date"><b>${d.getDate()}</b><span>${d.toLocaleDateString("fr-FR", { weekday: "short" })}</span></div>
-      <div class="what">${label}${sub ? `<small>${sub}</small>` : ""}</div>
-      ${e.type === "CUSTOM" ? `<button class="icon-btn" data-del-event="${esc(e.id)}" title="Supprimer">🗑</button>` : ""}</div>`;
+    const co = state.companies.find((c) => c.ticker === e.ticker);
+    const main = e.type === "CUSTOM" ? esc(e.title) : e.ticker ? esc(nameOf(e.ticker)) : esc(e.title.replace(/^(Fed|BCE) : /, ""));
+    const sub = [e.time ? e.time + " heure de Paris" : "", e.ticker && !e.confirmed ? "date estimée" : "",
+      e.type === "CUSTOM" && e.ticker ? esc(nameOf(e.ticker)) : ""].filter(Boolean).join(" · ");
+    html += `<div class="event ${co?.status === "covered" ? "covered" : ""}"><div class="date"><b>${d.getDate()}</b><span>${d.toLocaleDateString("fr-FR", { weekday: "short" })}</span></div>
+      <div class="what"><span class="type">${EVENT_TYPES[e.type] || e.type}</span>${main}${sub ? `<small>${sub}</small>` : ""}</div>
+      ${e.type === "CUSTOM" ? `<button class="icon-btn" data-del-event="${esc(e.id)}" title="Supprimer" aria-label="Supprimer"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>` : ""}</div>`;
   }
   list.innerHTML = html;
   list.querySelectorAll("[data-del-event]").forEach((b) => (b.onclick = async () => {
@@ -210,15 +230,19 @@ function companyRow(c) {
   const chg = p && p.change_pct != null ? Number(p.change_pct) : null;
   const ne = state.nextEarnings[c.ticker];
   const muted = (state.profile.muted_tickers || []).includes(c.ticker);
-  return `<div class="company-row" data-ticker="${esc(c.ticker)}">
-    <div><strong>${esc(c.name)}</strong> ${muted ? "🔕" : ""}<small>${esc(c.ticker)}${ne ? " · résultats le " + new Date(ne.date + "T12:00").toLocaleDateString("fr-FR") + (ne.confirmed ? "" : " (est.)") : ""}${c.status === "covered" ? " · seuil ±" + Number(c.price_alert_pct) + " %" : ""}</small></div>
-    ${chg == null ? "" : `<span class="chg ${chg >= 0 ? "up" : "down"}">${chg >= 0 ? "+" : ""}${chg.toFixed(1)} %</span>`}</div>`;
+  const sub = [c.ticker, ne ? "résultats " + new Date(ne.date + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) + (ne.confirmed ? "" : " (est.)") : "",
+    muted ? "notifications coupées" : ""].filter(Boolean).join(" · ");
+  return `<div class="company-row ${c.status}" data-ticker="${esc(c.ticker)}">
+    <div><span class="c-name">${esc(c.name)}</span><small>${esc(sub)}</small></div>
+    <div class="c-last">${p?.close != null ? fmtNum(p.close) : "–"}</div>
+    <div>${chg == null ? "" : `<span class="pill ${dir(chg) === "flat" ? "" : dir(chg)}">${fmtChg(chg)}</span>`}</div></div>`;
 }
 function renderCompanies() {
   const cov = state.companies.filter((c) => c.status === "covered");
   const peers = state.companies.filter((c) => c.status === "peer");
   $("#covered-list").innerHTML = cov.map(companyRow).join("") || `<div class="empty">Aucune société couverte.</div>`;
   $("#peer-list").innerHTML = peers.map(companyRow).join("") || `<div class="empty">Aucun peer.</div>`;
+  $("#covered-list").className = $("#peer-list").className = "reveal";
   document.querySelectorAll(".company-row").forEach((r) => (r.onclick = () => companyDetail(r.dataset.ticker)));
 }
 
@@ -231,12 +255,16 @@ async function companyDetail(ticker) {
   const muted = (state.profile.muted_tickers || []).includes(ticker);
   const missingPeers = (c.peers || []).filter((t) => !state.companies.some((x) => x.ticker === t));
   openModal(c.name, `
-    <p class="muted small">${esc(c.ticker)} · ${c.status === "covered" ? "couverte" : "peer"}${c.cik ? " · SEC " + esc(c.cik) : ""}</p>
+    <p class="muted small" style="margin:4px 0 0">${esc(c.ticker)} · ${c.status === "covered" ? "couverture" : "peer"}${c.cik ? " · SEC " + esc(c.cik) : ""}</p>
+    ${(() => { const p = state.prices[ticker], chg = p?.change_pct == null ? null : Number(p.change_pct), ne = state.nextEarnings[ticker];
+      return `<div class="kpis"><div class="kpi"><span>Cours</span><b>${p?.close != null ? fmtNum(p.close) : "–"}</b></div>
+        <div class="kpi"><span>Séance</span><b class="chg ${dir(chg)}">${chg == null ? "–" : fmtChg(chg)}</b></div>
+        <div class="kpi"><span>Résultats</span><b>${ne ? new Date(ne.date + "T12:00").toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : "–"}</b></div></div>`; })()}
     <div class="row"><button class="btn small" id="cd-edit">Modifier</button>
-      <button class="btn small" id="cd-mute">${muted ? "🔔 Réactiver mes notifications" : "🔕 Couper mes notifications"}</button></div>
+      <button class="btn small" id="cd-mute">${muted ? "Réactiver mes notifications" : "Couper mes notifications"}</button></div>
     ${c.peers?.length ? `<p class="small"><b>Peers :</b> ${c.peers.map((t) => esc(nameOf(t))).join(", ")}${missingPeers.length ? `<br><span class="muted">Non suivis : ${missingPeers.map(esc).join(", ")}. Ajoutez-les comme peer pour voir leurs news.</span>` : ""}</p>` : ""}
     <h4>Prochaines dates</h4>
-    ${events.map((e) => `<div class="small">${new Date(e.date + "T12:00").toLocaleDateString("fr-FR")} · ${EVENT_TYPES[e.type] || e.type}${e.confirmed ? "" : " (estimée)"}</div>`).join("") || `<p class="muted small">Aucune date connue.</p>`}
+    ${events.map((e) => `<div class="switch-row" style="border-top:0;border-bottom:1px solid var(--stone-300)"><span>${EVENT_TYPES[e.type] || e.type}${e.confirmed ? "" : '<small>date estimée</small>'}</span><span class="num">${new Date(e.date + "T12:00").toLocaleDateString("fr-FR")}</span></div>`).join("") || `<p class="muted small">Aucune date connue.</p>`}
     <h4>Dernières news importantes</h4>
     ${news.map(newsCard).join("") || `<p class="muted small">Rien pour l'instant.</p>`}`);
   $("#cd-edit").onclick = () => companyForm(c);
@@ -317,7 +345,7 @@ function setupCompanySearch() {
         $("#company-form [name=name]").value = clean;
         $("#company-form [name=ticker]").value = r.ticker;
         $("#company-form [name=aliases]").value = clean;
-        box.innerHTML = `<div class="small">✓ ${esc(r.name)} (${esc(r.ticker)}, ${esc(r.exchange)}) sélectionnée</div>`;
+        box.innerHTML = `<div class="small">Sélectionnée : ${esc(r.name)} (${esc(r.ticker)}, ${esc(r.exchange)})</div>`;
       }));
     }, 300);
   };
@@ -378,7 +406,7 @@ async function renderPushStatus() {
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
   if (sub && Notification.permission === "granted") {
-    status.textContent = "✅ Notifications actives sur cet appareil.";
+    status.textContent = "Notifications actives sur cet appareil.";
     btn.textContent = "Désactiver sur cet appareil"; btn.classList.remove("hidden");
     $("#push-test").classList.remove("hidden");
     btn.onclick = async () => {
@@ -417,7 +445,7 @@ async function enablePush() {
 
 $("#push-test").onclick = async () => {
   const reg = await navigator.serviceWorker.ready;
-  reg.showNotification("🔴 Vela · test", { body: "Les notifications fonctionnent sur cet appareil.", icon: "icons/icon-192.png" });
+  reg.showNotification("Vela · test", { body: "Les notifications fonctionnent sur cet appareil.", icon: "icons/icon-192.png" });
 };
 
 // ------------------------------------------------------------------ démarrage

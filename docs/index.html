@@ -4,45 +4,58 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Vela</title>
-  <meta name="theme-color" content="#0B1F3A">
+  <meta name="theme-color" content="#F7F7F7">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="Vela">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/favicon.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <script src="config.js"></script>
 </head>
 <body>
   <!-- Connexion -->
   <section id="login" class="login hidden">
-    <img src="icons/icon-192.png" alt="" class="login-logo">
-    <h1>Vela</h1>
-    <p class="muted">Veille equity research</p>
-    <form id="login-form">
-      <input type="email" id="login-email" placeholder="Adresse mail" autocomplete="username" required>
-      <input type="password" id="login-password" placeholder="Mot de passe" autocomplete="current-password" required>
-      <button type="submit" class="btn primary">Se connecter</button>
-      <p id="login-error" class="error"></p>
-    </form>
+    <div class="login-inner">
+      <img src="icons/icon-192.png" alt="" class="login-logo">
+      <h1>VELA</h1>
+      <div class="eyebrow">Veille equity research</div>
+      <div class="rule"></div>
+      <form id="login-form">
+        <input type="email" id="login-email" placeholder="Adresse mail" autocomplete="username" required>
+        <input type="password" id="login-password" placeholder="Mot de passe" autocomplete="current-password" required>
+        <button type="submit" class="btn primary">Se connecter</button>
+        <p id="login-error" class="error"></p>
+      </form>
+    </div>
   </section>
 
   <!-- App -->
   <div id="app" class="hidden">
     <header class="topbar">
-      <div class="brand"><img src="icons/icon-192.png" alt=""><span>Vela</span></div>
-      <button id="refresh" class="icon-btn" title="Actualiser">⟳</button>
+      <div class="topbar-row">
+        <div class="brand"><img src="icons/icon-192.png" alt=""><span>VELA</span></div>
+        <button id="refresh" class="icon-btn" title="Actualiser" aria-label="Actualiser">
+          <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+        </button>
+      </div>
+      <div class="rule"></div>
     </header>
 
     <main>
       <!-- FIL -->
       <section id="view-feed" class="view">
+        <div id="market" class="market"></div>
+        <h2 class="view-title">Fil d'actualité</h2>
         <div class="filters">
           <div class="chips" id="imp-chips">
-            <button data-imp="3" class="chip">🔴 Critique</button>
-            <button data-imp="2" class="chip active">🟠 Important</button>
+            <button data-imp="3" class="chip">Critique</button>
+            <button data-imp="2" class="chip active">Important</button>
             <button data-imp="1" class="chip">Tout</button>
           </div>
           <div class="row">
@@ -56,93 +69,100 @@
 
       <!-- AGENDA -->
       <section id="view-agenda" class="view hidden">
-        <div class="card">
-          <div class="row between">
+        <h2 class="view-title">Agenda</h2>
+        <div class="panel">
+          <div class="row between" style="margin:0">
             <strong>Calendrier Outlook</strong>
             <button id="copy-ics" class="btn small">Copier le lien</button>
           </div>
-          <p class="muted small">Outlook > Ajouter un calendrier > S'abonner à partir du web > coller le lien. Les rappels de la veille arrivent aussi en notification.</p>
+          <p class="muted small" style="margin:8px 0 0">Outlook › Ajouter un calendrier › S'abonner à partir du web › coller le lien. Les rappels de la veille arrivent aussi en notification.</p>
         </div>
         <div class="row">
           <select id="agenda-filter">
-            <option value="all">Tout</option>
+            <option value="all">Tous les événements</option>
             <option value="companies">Sociétés</option>
-            <option value="macro">Macro (Fed, BCE)</option>
+            <option value="macro">Macro : Fed, BCE</option>
           </select>
-          <button id="add-event" class="btn small">+ Événement</button>
+          <button id="add-event" class="btn small">Ajouter</button>
         </div>
         <div id="agenda-list"></div>
       </section>
 
       <!-- SOCIÉTÉS -->
       <section id="view-companies" class="view hidden">
-        <button id="add-company" class="btn primary block">+ Ajouter une société</button>
-        <h3 class="section-title">Couvertes</h3>
+        <div class="row between" style="margin-top:22px">
+          <h2 class="view-title" style="margin:0">Sociétés</h2>
+          <button id="add-company" class="btn primary small">Ajouter</button>
+        </div>
+        <h3 class="section-title">Couverture</h3>
+        <div class="table-head"><span>Société</span><span>Cours</span><span>Séance</span></div>
         <div id="covered-list"></div>
         <h3 class="section-title">Peers</h3>
+        <div class="table-head"><span>Société</span><span>Cours</span><span>Séance</span></div>
         <div id="peer-list"></div>
       </section>
 
       <!-- RÉGLAGES -->
       <section id="view-settings" class="view hidden">
-        <div class="card" id="push-card">
-          <strong>Notifications sur cet appareil</strong>
+        <h2 class="view-title">Réglages</h2>
+
+        <div class="setting-group" id="push-card">
+          <span class="eyebrow">Notifications sur cet appareil</span>
           <p id="push-status" class="muted small"></p>
-          <button id="push-btn" class="btn primary">Activer les notifications</button>
-          <button id="push-test" class="btn small hidden">Envoyer un test</button>
+          <div class="row"><button id="push-btn" class="btn primary small">Activer les notifications</button>
+          <button id="push-test" class="btn small hidden">Tester</button></div>
         </div>
 
-        <div class="card">
-          <strong>Priorités par catégorie</strong>
-          <p class="muted small">Notification = alerte immédiate · Fil = visible dans l'app seulement · Masqué = jamais affiché</p>
+        <div class="setting-group">
+          <span class="eyebrow">Priorités par catégorie</span>
+          <p class="muted small">Notification : alerte immédiate. Fil : visible dans l'app. Masqué : jamais affiché.</p>
           <div id="levels"></div>
         </div>
 
-        <div class="card">
-          <strong>Sources de presse</strong>
-          <p class="muted small">Seules ces sources apparaissent dans le fil et déclenchent des notifications. Les communiqués officiels (SEC, sociétés) sont toujours inclus.</p>
+        <div class="setting-group">
+          <span class="eyebrow">Sources de presse</span>
+          <p class="muted small">Seules ces sources apparaissent et déclenchent des notifications. Les communiqués officiels sont toujours inclus.</p>
           <div id="sources" class="sources"></div>
         </div>
 
-        <div class="card">
-          <strong>Autres alertes</strong>
-          <label class="switch-row"><span>Push seulement pour les communiqués officiels<small>Ignore les articles de presse pour les notifications</small></span><input type="checkbox" data-pref="official_only"></label>
-          <label class="switch-row"><span>Alertes de cours<small>Seuil réglable par société</small></span><input type="checkbox" data-pref="price_alerts"></label>
-          <label class="switch-row"><span>Rappel la veille des résultats</span><input type="checkbox" data-pref="earnings_reminder"></label>
-          <label class="switch-row"><span>Rappel la veille Fed / BCE</span><input type="checkbox" data-pref="macro_reminder"></label>
-          <label class="switch-row"><span>Notifications pour les peers</span><input type="checkbox" data-pref="peer_push"></label>
+        <div class="setting-group">
+          <span class="eyebrow">Alertes</span>
+          <div class="switch-row"><span>Communiqués officiels seulement<small>La presse n'envoie pas de notification</small></span><label class="toggle"><input type="checkbox" data-pref="official_only"><i></i></label></div>
+          <div class="switch-row"><span>Alertes de cours<small>Seuil réglable par société</small></span><label class="toggle"><input type="checkbox" data-pref="price_alerts"><i></i></label></div>
+          <div class="switch-row"><span>Rappel la veille des résultats</span><label class="toggle"><input type="checkbox" data-pref="earnings_reminder"><i></i></label></div>
+          <div class="switch-row"><span>Rappel la veille Fed, BCE</span><label class="toggle"><input type="checkbox" data-pref="macro_reminder"><i></i></label></div>
+          <div class="switch-row"><span>Notifications pour les peers</span><label class="toggle"><input type="checkbox" data-pref="peer_push"><i></i></label></div>
         </div>
 
-        <div class="card">
-          <strong>Heures de silence</strong>
+        <div class="setting-group">
+          <span class="eyebrow">Heures de silence</span>
           <div class="row">
             <label class="inline">De <select id="quiet-start"></select></label>
             <label class="inline">à <select id="quiet-end"></select></label>
           </div>
-          <p class="muted small">Pas de notification pendant ce créneau (les rappels de la veille passent quand même). Tout reste visible dans le fil.</p>
+          <p class="muted small">Aucune notification sur ce créneau, sauf les rappels de la veille. Tout reste visible dans le fil.</p>
         </div>
 
-        <div class="card">
-          <strong>Compte</strong>
-          <p id="account-email" class="muted small"></p>
-          <button id="logout" class="btn small">Se déconnecter</button>
+        <div class="setting-group">
+          <span class="eyebrow">Compte</span>
+          <div class="row between"><span id="account-email" class="muted small"></span><button id="logout" class="btn small">Se déconnecter</button></div>
         </div>
-        <p class="muted small center">Vela · données : SEC, communiqués des sociétés, presse reconnue, Finnhub, Yahoo Finance</p>
+        <p class="muted small center">Données : SEC, communiqués des sociétés, presse reconnue, Finnhub, Yahoo Finance</p>
       </section>
     </main>
 
     <nav class="tabbar">
-      <button data-view="feed" class="active"><span>📰</span>Fil</button>
-      <button data-view="agenda"><span>📅</span>Agenda</button>
-      <button data-view="companies"><span>🏢</span>Sociétés</button>
-      <button data-view="settings"><span>⚙️</span>Réglages</button>
+      <button data-view="feed" class="active"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 10h16M4 15h10M4 20h7"/></svg>Fil</button>
+      <button data-view="agenda"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="1.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg>Agenda</button>
+      <button data-view="companies"><svg viewBox="0 0 24 24"><path d="M4 20V9l5-3v14M9 20V4l7 4v12M16 20v-8l4 2v6M3 20h18"/></svg>Sociétés</button>
+      <button data-view="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Réglages</button>
     </nav>
   </div>
 
-  <!-- Fenêtre modale réutilisable -->
   <div id="modal" class="modal hidden">
     <div class="modal-box">
-      <div class="row between"><h3 id="modal-title"></h3><button id="modal-close" class="icon-btn">✕</button></div>
+      <div class="row between" style="margin:0"><h3 id="modal-title"></h3>
+        <button id="modal-close" class="icon-btn" aria-label="Fermer"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
       <div id="modal-body"></div>
     </div>
   </div>

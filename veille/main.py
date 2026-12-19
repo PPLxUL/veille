@@ -90,14 +90,16 @@ def run_news(cfg, store):
             except ValueError:
                 recent = True
             if recent and it["importance"] >= 2:
-                notify.dispatch(store, "news", it["id"], f"{ICON(it)} {c['name']} · {CATEGORY_FR[it['category']]}",
+                notify.dispatch(store, "news", it["id"], f"{c['name']} · {CATEGORY_FR[it['category']]}",
                                 it["title"], it["url"],
                                 {"ticker": c["ticker"], "status": c.get("status"), "category": it["category"],
                                  "importance": it["importance"], "source": it["source"], "publisher": it.get("publisher")})
 
 
-def ICON(it):
-    return notify.ICONS.get(it["importance"], "")
+def fr(v, d=2, sign=False):
+    """Nombre au format français : 1 234,56"""
+    txt = f"{v:{'+' if sign else ''},.{d}f}".replace(",", " ").replace(".", ",")
+    return txt
 
 
 # ------------------------------------------------------------------ COURS
@@ -119,8 +121,8 @@ def run_prices(cfg, store):
         if store.add_price_alert(t, today.isoformat(), direction, chg):
             name = idx[t]["name"] if t in idx else companies[t]["name"]
             notify.dispatch(store, "price", f"price:{t}:{today}:{direction}",
-                            f"{'📈' if chg > 0 else '📉'} {name} {chg:+.1f} % aujourd'hui",
-                            f"Cours {v['last']:.2f} (clôture veille {v['prev_close']:.2f}). Seuil ±{limit:g} % franchi.",
+                            f"{name} {'▲' if chg > 0 else '▼'} {fr(chg, 1, sign=True)} % aujourd'hui",
+                            f"Cours {fr(v['last'])} (clôture veille {fr(v['prev_close'])}). Seuil de ±{fr(limit, 0)} % franchi.",
                             meta={"ticker": t}, ignore_quiet=False)
     print(f"[cours] {len(q)} cours vérifiés")
 
@@ -169,11 +171,11 @@ def run_reminders(cfg, store):
             if not c or e["type"] != "EARNINGS":
                 continue
             notify.dispatch(store, "earnings_reminder", f"rappel:{e['id']}:{tomorrow}",
-                            f"📊 Demain : résultats {c['name']}",
+                            f"Demain : résultats {c['name']}",
                             "Date confirmée." if e["confirmed"] else "Date estimée, à vérifier sur le site investisseurs.",
                             meta={"ticker": c["ticker"]}, ignore_quiet=True)
         elif e["type"] in ("FED", "BCE"):
-            notify.dispatch(store, "macro_reminder", f"rappel:{e['id']}:{tomorrow}", f"🏦 Demain : {e['title']}",
+            notify.dispatch(store, "macro_reminder", f"rappel:{e['id']}:{tomorrow}", f"Demain : {e['title']}",
                             f"Annonce prévue à {e['time']} (heure de Paris)." if e.get("time") else "", ignore_quiet=True)
     print(f"[rappels] événements du {tomorrow} traités")
 

@@ -5,8 +5,8 @@ from zoneinfo import ZoneInfo
 PARIS = ZoneInfo("Europe/Paris")
 
 TYPE_LABELS = {
-    "EARNINGS": "📊 Résultats", "EX_DIVIDEND": "💶 Détachement dividende", "DIVIDEND_PAY": "💶 Paiement dividende",
-    "AGM": "🗳️ Assemblée générale", "CMD": "🎤 Capital Markets Day", "FED": "🏦", "BCE": "🏦", "MACRO": "📈",
+    "EARNINGS": "Résultats", "EX_DIVIDEND": "Détachement dividende", "DIVIDEND_PAY": "Paiement dividende",
+    "AGM": "Assemblée générale", "CMD": "Capital Markets Day", "FED": "", "BCE": "", "MACRO": "", "CUSTOM": "",
 }
 
 
