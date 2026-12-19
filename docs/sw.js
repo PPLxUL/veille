@@ -1,5 +1,5 @@
 // Service worker de Vela : notifications push + fonctionnement hors ligne de base.
-const CACHE = "vela-v2";
+const CACHE = "vela-v3";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {

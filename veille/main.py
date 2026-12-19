@@ -45,7 +45,7 @@ def collect_company(c, lookback_days):
     if c.get("cik"):
         jobs.append(("sec", lambda: sources.sec_filings(c["cik"], c["ticker"])))
     for url in c.get("feeds") or []:
-        jobs.append(("rss", lambda url=url: sources.rss(url, c["ticker"])))
+        jobs.append(("rss", lambda url=url: sources.rss(url, c["ticker"], publisher=c["name"])))
     aliases = c.get("aliases") or [c["name"]]
     jobs.append(("google_news", lambda: [n for n in sources.google_news(c["name"], c["ticker"], days=lookback_days)
                                          if classify.mentions_company(n["title"], aliases)]))
@@ -93,7 +93,7 @@ def run_news(cfg, store):
                 notify.dispatch(store, "news", it["id"], f"{ICON(it)} {c['name']} · {CATEGORY_FR[it['category']]}",
                                 it["title"], it["url"],
                                 {"ticker": c["ticker"], "status": c.get("status"), "category": it["category"],
-                                 "importance": it["importance"], "source": it["source"]})
+                                 "importance": it["importance"], "source": it["source"], "publisher": it.get("publisher")})
 
 
 def ICON(it):
@@ -237,13 +237,22 @@ def run_reactions(cfg, store):
 def run_reclassify(cfg, store):
     rows = store.news_since((now_utc() - dt.timedelta(days=90)).isoformat())
     changed, noise = [], []
+    names = {n.lower(): n for n in sources.TRUSTED.values()}
     for r in rows:
-        if r["source"] == "google_news" and any(p.search(r["title"]) for p in classify.NOISE):
-            noise.append(r["id"])
-            continue
+        upd = {}
+        if r["source"] == "google_news":
+            if any(p.search(r["title"]) for p in classify.NOISE):
+                noise.append(r["id"]); continue
+            if not r.get("publisher"):
+                # anciennes news : la source figure à la fin du titre (« ... - Reuters »)
+                pub = names.get(r["title"].rsplit(" - ", 1)[-1].strip().lower()) if " - " in r["title"] else None
+                if pub:  # source non reconnue : conservée mais masquée dans l'app
+                    upd["publisher"] = pub
         cat, imp = classify.classify(r["title"], r["source"])
         if (cat, imp) != (r["category"], r["importance"]):
-            changed.append({**r, "category": cat, "importance": imp})
+            upd.update(category=cat, importance=imp)
+        if upd:
+            changed.append({**r, **upd})
     store.update_news(changed)
     store.delete_news(noise)
     print(f"[reclassement] {len(rows)} news relues, {len(changed)} reclassées, {len(noise)} supprimées (bruit)")

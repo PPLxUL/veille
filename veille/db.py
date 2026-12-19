@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS news (
     published   TEXT,                      -- ISO 8601 UTC
     category    TEXT,                      -- resultats, guidance, ma, ...
     importance  INTEGER DEFAULT 1,         -- 1 info, 2 importante, 3 critique
+    publisher   TEXT,                      -- Reuters, Les Echos, SEC...
     pushed      INTEGER DEFAULT 0,
     in_recap    INTEGER DEFAULT 0,
     created_at  TEXT DEFAULT (datetime('now'))
@@ -67,10 +68,14 @@ def make_id(*parts):
 
 def insert_news(con, item):
     """Insère une news si elle est nouvelle. Renvoie True si nouvelle."""
+    item = {"publisher": None, **item}
+    cols = [r[1] for r in con.execute("PRAGMA table_info(news)")]
+    if "publisher" not in cols:
+        con.execute("ALTER TABLE news ADD COLUMN publisher TEXT")
     cur = con.execute(
         """INSERT OR IGNORE INTO news
-           (id, ticker, source, title, url, published, category, importance)
-           VALUES (:id, :ticker, :source, :title, :url, :published, :category, :importance)""",
+           (id, ticker, source, title, url, published, category, importance, publisher)
+           VALUES (:id, :ticker, :source, :title, :url, :published, :category, :importance, :publisher)""",
         item,
     )
     return cur.rowcount == 1

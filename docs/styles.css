@@ -119,3 +119,7 @@ input, select, textarea { font: inherit; padding: 10px 12px; border: 1px solid v
 .suggest-item { text-align: left; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 8px 12px; font: inherit; cursor: pointer; }
 .suggest-item span { display: block; font-size: 12px; color: var(--muted); }
 .suggest-item:hover { border-color: var(--navy); }
+
+.sources { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; margin-top: 8px; }
+.src { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.src input { width: 18px; height: 18px; }

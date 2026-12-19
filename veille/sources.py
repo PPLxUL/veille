@@ -51,7 +51,7 @@ def sec_filings(cik, ticker, limit=15):
         url = f"https://www.sec.gov/Archives/edgar/data/{int(cik)}/{acc}/{rec['primaryDocument'][i]}"
         title = f"{form}" + (f" (items {', '.join(items)} : {labels})" if items else "")
         published = rec["acceptanceDateTime"][i] or rec["filingDate"][i]
-        out.append({"ticker": ticker, "source": "sec", "title": title, "url": url,
+        out.append({"ticker": ticker, "source": "sec", "title": title, "url": url, "publisher": "SEC",
                     "published": published.replace(".000Z", "+00:00")})
     return out
 
@@ -69,34 +69,83 @@ def sec_cik_for(ticker):
 
 
 # ---------------------------------------------------------------- RSS
-def rss(url, ticker, source="rss"):
+# Sources de presse reconnues : seules celles-ci sont collectées (domaine -> nom affiché)
+TRUSTED_EN = {
+    "reuters.com": "Reuters", "bloomberg.com": "Bloomberg", "ft.com": "Financial Times", "wsj.com": "Wall Street Journal",
+    "cnbc.com": "CNBC", "barrons.com": "Barron's", "marketwatch.com": "MarketWatch", "apnews.com": "AP",
+    "economist.com": "The Economist", "marketscreener.com": "MarketScreener",
+}
+TRUSTED_FR = {
+    "lesechos.fr": "Les Echos", "boursorama.com": "Boursorama", "zonebourse.com": "Zonebourse", "agefi.fr": "L'Agefi",
+    "lefigaro.fr": "Le Figaro", "latribune.fr": "La Tribune", "investir.lesechos.fr": "Investir", "bfmtv.com": "BFM Bourse",
+    "lemonde.fr": "Le Monde",
+}
+TRUSTED = {**TRUSTED_EN, **TRUSTED_FR}
+
+
+def publisher_for(url, fallback=""):
+    host = urllib.parse.urlparse(url or "").netloc.lower().removeprefix("www.")
+    for dom, name in sorted(TRUSTED.items(), key=lambda kv: -len(kv[0])):
+        if host == dom or host.endswith("." + dom):
+            return name
+    return fallback
+
+
+def rss(url, ticker, source="rss", publisher=""):
     feed = feedparser.parse(url, agent=SEC_UA)
-    return [{"ticker": ticker, "source": source, "title": e.get("title", "").strip(),
-             "url": e.get("link"), "published": _iso(e.get("published_parsed") or e.get("updated_parsed"))}
-            for e in feed.entries]
+    out = []
+    for e in feed.entries:
+        src = e.get("source") or {}
+        pub = publisher_for(src.get("href", ""), src.get("title", "")) if source == "google_news" else publisher
+        out.append({"ticker": ticker, "source": source, "title": e.get("title", "").strip(), "url": e.get("link"),
+                    "published": _iso(e.get("published_parsed") or e.get("updated_parsed")), "publisher": pub})
+    return out
 
 
 def google_news(name, ticker, days=2):
+    """Titres de la presse reconnue uniquement (requêtes limitées aux domaines de confiance)."""
     out = []
-    for hl, gl, ceid in (("fr", "FR", "FR:fr"), ("en-US", "US", "US:en")):
-        q = urllib.parse.quote(f'"{name}" when:{days}d')
+    editions = (("fr", "FR", "FR:fr", TRUSTED_FR), ("en-US", "US", "US:en", TRUSTED_EN))
+    for hl, gl, ceid, domains in editions:
+        sites = " OR ".join(f"site:{d}" for d in domains)
+        q = urllib.parse.quote(f'"{name}" ({sites}) when:{days}d')
         url = f"https://news.google.com/rss/search?q={q}&hl={hl}&gl={gl}&ceid={ceid}"
-        out += rss(url, ticker, source="google_news")
+        out += [i for i in rss(url, ticker, source="google_news") if i["publisher"] in TRUSTED.values()]
         time.sleep(1)
     return out
 
 
 # ---------------------------------------------------------------- Cours
+def finnhub_quote(ticker):
+    key = os.environ.get("FINNHUB_KEY")
+    if not key or "." in ticker or ticker.startswith("^"):
+        return None  # Finnhub gratuit : temps réel pour les actions US uniquement
+    r = requests.get("https://finnhub.io/api/v1/quote", params={"symbol": ticker, "token": key}, timeout=HTTP_TIMEOUT)
+    r.raise_for_status()
+    j = r.json()
+    if not j.get("c") or not j.get("pc"):
+        return None
+    return {"last": j["c"], "prev_close": j["pc"], "change_pct": (j["c"] / j["pc"] - 1) * 100, "source": "finnhub"}
+
+
 def quotes(tickers):
-    """Renvoie {ticker: {"last": x, "prev_close": y, "change_pct": z}}."""
+    """Renvoie {ticker: {"last": x, "prev_close": y, "change_pct": z, "source": s}}.
+    Finnhub (temps réel, US) en priorité, Yahoo Finance pour le reste et en secours."""
     import yfinance as yf
     res = {}
     for t in tickers:
         try:
+            q = finnhub_quote(t)
+            if q:
+                res[t] = q
+                continue
+        except Exception as exc:
+            print(f"[cours] finnhub {t} : {exc}")
+        try:
             fi = yf.Ticker(t).fast_info
             last, prev = fi["last_price"], fi["previous_close"]
             if last and prev:
-                res[t] = {"last": last, "prev_close": prev, "change_pct": (last / prev - 1) * 100}
+                res[t] = {"last": last, "prev_close": prev, "change_pct": (last / prev - 1) * 100, "source": "yahoo"}
         except Exception as exc:  # une société en erreur ne bloque pas les autres
             print(f"[cours] {t} : {exc}")
     return res

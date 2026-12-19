@@ -34,6 +34,9 @@ def wants(profile, kind, meta):
             return False
         if profile.get("official_only") and meta.get("source") == "google_news":
             return False
+        chosen = profile.get("sources") or []
+        if chosen and meta.get("source") == "google_news" and meta.get("publisher") not in chosen:
+            return False
         return True
     if kind == "price":
         return bool(profile.get("price_alerts", True))

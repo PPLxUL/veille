@@ -41,6 +41,7 @@ def get_store():
 class SupabaseStore:
     def __init__(self, url, key):
         self.base = url.rstrip("/") + "/rest/v1"
+        self.no_publisher = False
         self.h = {"apikey": key, "Content-Type": "application/json"}
         if not key.startswith("sb_"):  # anciennes clés JWT : aussi en Bearer ; nouvelles clés sb_secret_ : apikey seul
             self.h["Authorization"] = f"Bearer {key}"
@@ -80,9 +81,19 @@ class SupabaseStore:
 
     def insert_news_batch(self, items):
         """Insère, renvoie seulement les news réellement nouvelles."""
-        cols = ("id", "ticker", "source", "title", "url", "published", "category", "importance")
-        uniq = {i["id"]: {k: i[k] for k in cols} for i in items}
-        return self._post("news", list(uniq.values()), on_conflict="id", ignore=True, returning=True)
+        cols = ["id", "ticker", "source", "title", "url", "published", "category", "importance", "publisher"]
+        if self.no_publisher:
+            cols.remove("publisher")
+        uniq = {i["id"]: {k: i.get(k) for k in cols} for i in items}
+        try:
+            return self._post("news", list(uniq.values()), on_conflict="id", ignore=True, returning=True)
+        except requests.HTTPError as exc:
+            # Colonne "publisher" absente tant que supabase/002_sources.sql n'a pas été exécuté
+            if "publisher" in exc.response.text and not self.no_publisher:
+                print("[vela] colonne publisher absente : exécutez supabase/002_sources.sql")
+                self.no_publisher = True
+                return self.insert_news_batch(items)
+            raise
 
     def news_since(self, since_iso):
         return self._get("news", {"created_at": f"gte.{since_iso}", "order": "importance.desc,published.desc", "limit": "5000"})
@@ -91,8 +102,10 @@ class SupabaseStore:
         return self._get("news", {"importance": "gte.2", "order": "published.asc", "limit": "5000"})
 
     def update_news(self, rows):
-        cols = ("id", "ticker", "source", "title", "url", "published", "category", "importance")
-        self._post("news", [{k: r[k] for k in cols} for r in rows], on_conflict="id")
+        cols = ["id", "ticker", "source", "title", "url", "published", "category", "importance", "publisher"]
+        if self.no_publisher:
+            cols.remove("publisher")
+        self._post("news", [{k: r.get(k) for k in cols} for r in rows], on_conflict="id")
 
     def delete_news(self, ids):
         for i in range(0, len(ids), 100):
@@ -191,8 +204,8 @@ class SqliteStore:
         return self._rows("SELECT * FROM news WHERE importance>=2 ORDER BY published")
 
     def update_news(self, rows):
-        self.con.executemany("UPDATE news SET category=?, importance=? WHERE id=?",
-                             [(r["category"], r["importance"], r["id"]) for r in rows])
+        self.con.executemany("UPDATE news SET category=?, importance=?, publisher=? WHERE id=?",
+                             [(r["category"], r["importance"], r.get("publisher"), r["id"]) for r in rows])
         self.con.commit()
 
     def delete_news(self, ids):

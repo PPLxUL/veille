@@ -14,6 +14,10 @@ const EVENT_TYPES = {
   AGM: "🗳️ Assemblée générale", FED: "🏦 Fed", BCE: "🏦 BCE", CUSTOM: "📌",
 };
 const OFFICIAL = new Set(["sec", "rss"]);
+// Presse reconnue (doit correspondre à veille/sources.py)
+const PRESS = ["Reuters", "Bloomberg", "Financial Times", "Wall Street Journal", "CNBC", "Barron's", "MarketWatch", "AP",
+  "The Economist", "MarketScreener", "Les Echos", "Boursorama", "Zonebourse", "L'Agefi", "Le Figaro", "La Tribune",
+  "Investir", "BFM Bourse", "Le Monde"];
 const SOURCE_LABEL = { sec: "SEC", rss: "Communiqué", google_news: "Presse" };
 
 const state = { user: null, profile: null, companies: [], prices: {}, nextEarnings: {}, minImp: 2 };
@@ -124,7 +128,7 @@ function newsCard(n) {
   return `<a class="news imp-${n.importance}" href="${esc(n.url)}" target="_blank" rel="noopener">
     <div class="meta"><span class="company">${esc(nameOf(n.ticker))}</span>
       <span class="badge cat">${esc(CATEGORIES[n.category] || n.category)}</span>
-      <span class="badge ${official ? "official" : ""}">${esc(SOURCE_LABEL[n.source] || n.source)}</span>
+      <span class="badge ${official ? "official" : ""}">${esc(official ? (n.source === "sec" ? "SEC" : "Communiqué") : (n.publisher || "Presse"))}</span>
       <span>${n.published ? fmtTime(n.published) : ""}</span></div>
     <div>${esc(n.title)}</div></a>`;
 }
@@ -136,7 +140,9 @@ async function renderFeed() {
   if ($("#feed-category").value) query = query.eq("category", $("#feed-category").value);
   if ($("#feed-official").checked) query = query.in("source", [...OFFICIAL]);
   const hidden = Object.entries(state.profile.category_levels || {}).filter(([, v]) => v === "off").map(([k]) => k);
-  const rows = (await q(query)).filter((n) => !hidden.includes(n.category));
+  const chosen = state.profile.sources || [];
+  const rows = (await q(query)).filter((n) => !hidden.includes(n.category) &&
+    (n.source !== "google_news" || (PRESS.includes(n.publisher) && (!chosen.length || chosen.includes(n.publisher)))));
   if (!rows.length) { list.innerHTML = `<div class="empty">Aucune news pour ces filtres.</div>`; return; }
   let html = "", day = "";
   for (const n of rows) {
@@ -339,6 +345,13 @@ function renderSettings() {
     $(id).value = state.profile[key];
     $(id).onchange = async () => { await saveProfile({ [key]: Number($(id).value) }); toast("Enregistré"); };
   }
+  const chosen = new Set(state.profile.sources?.length ? state.profile.sources : PRESS);
+  $("#sources").innerHTML = PRESS.map((p) => `<label class="src"><input type="checkbox" value="${esc(p)}" ${chosen.has(p) ? "checked" : ""}> ${esc(p)}</label>`).join("");
+  $("#sources").querySelectorAll("input").forEach((i) => (i.onchange = async () => {
+    const sel = [...$("#sources").querySelectorAll("input:checked")].map((x) => x.value);
+    await saveProfile({ sources: sel.length === PRESS.length ? [] : sel });
+    toast("Enregistré");
+  }));
   renderPushStatus();
 }
 

@@ -176,3 +176,7 @@ insert into companies (ticker, name, status, cik, aliases, peers) values
   ('DB1.DE', 'Deutsche Börse',       'peer',    null,      '{"Deutsche Börse","Deutsche Boerse"}', '{}'),
   ('LSEG.L', 'LSEG',                 'peer',    null,      '{LSEG,"London Stock Exchange Group"}', '{}')
 on conflict (ticker) do nothing;
+
+-- Mise à jour 002 (incluse ici pour les nouvelles installations)
+alter table news add column if not exists publisher text;
+alter table profiles add column if not exists sources text[] not null default '{}';

@@ -32,13 +32,17 @@ assert not notify.wants(P, "news", {**news, "status": "peer"})
 assert not notify.wants({**P, "muted_tickers": ["NVDA"]}, "news", news)
 assert not notify.wants(P, "news", {**news, "category": "contrat"})
 assert notify._in_quiet_hours(P, dt.datetime(2026, 1, 1, 23)) and not notify._in_quiet_hours(P, dt.datetime(2026, 1, 1, 12))
-print("réglages de notification : OK")
+assert not notify.wants({**P, "sources": ["Reuters"]}, "news", {**news, "source": "google_news", "publisher": "Les Echos"})
+assert notify.wants({**P, "sources": ["Reuters"]}, "news", {**news, "source": "google_news", "publisher": "Reuters"})
+assert sources.publisher_for("https://www.reuters.com/x") == "Reuters" and sources.publisher_for("https://investir.lesechos.fr/a") == "Investir"
+assert sources.publisher_for("https://shady.example.com") == ""
+print("réglages de notification et sources : OK")
 
 now = dt.datetime.now(dt.timezone.utc)
 FAKE = {
     "VST": [{"ticker": "VST", "source": "sec", "title": "8-K (items 2.02 : résultats)", "url": "https://sec.gov/x", "published": now.isoformat()}],
     "ENX.PA": [{"ticker": "ENX.PA", "source": "google_news", "title": "Euronext to acquire Athens Exchange - Reuters",
-                "url": "https://news/1", "published": now.isoformat()},
+                "url": "https://news/1", "published": now.isoformat(), "publisher": "Reuters"},
                {"ticker": "ENX.PA", "source": "google_news", "title": "Euronext to acquire Athens Exchange - Les Echos",
                 "url": "https://news/1b", "published": now.isoformat()}],
 }
