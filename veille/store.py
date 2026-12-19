@@ -95,11 +95,21 @@ class SupabaseStore:
                 return self.insert_news_batch(items)
             raise
 
+    def _get_all(self, table, params, page=1000):
+        """Supabase renvoie 1000 lignes maximum par requête : on pagine."""
+        out, offset = [], 0
+        while True:
+            rows = self._get(table, {**params, "limit": str(page), "offset": str(offset)})
+            out += rows
+            if len(rows) < page:
+                return out
+            offset += page
+
     def news_since(self, since_iso):
-        return self._get("news", {"created_at": f"gte.{since_iso}", "order": "importance.desc,published.desc", "limit": "5000"})
+        return self._get_all("news", {"created_at": f"gte.{since_iso}", "order": "importance.desc,published.desc,id"})
 
     def important_news(self):
-        return self._get("news", {"importance": "gte.2", "order": "published.asc", "limit": "5000"})
+        return self._get_all("news", {"importance": "gte.2", "order": "published.asc,id"})
 
     def update_news(self, rows):
         cols = ["id", "ticker", "source", "title", "url", "published", "category", "importance", "publisher"]
