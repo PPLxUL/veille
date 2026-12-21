@@ -786,7 +786,7 @@ function renderReactions(earn, series) {
     <tbody>${rows.map((r) => `<tr><td>${dateFR(r.date, { day: "numeric", month: "short", year: "numeric" })}</td>
       <td>${r.eps_estimate != null ? fmtNum(r.eps_estimate) : "–"}</td><td>${r.eps_actual != null ? fmtNum(r.eps_actual) : "–"}</td>
       ${pctCell(r.surprise_pct)}${pctCell(r.move)}</tr>`).join("")}</tbody></table></div>
-    <p class="source-note">BPA : Yahoo Finance. Réaction : clôture de la veille de la publication jusqu'à la clôture du lendemain.</p>`;
+    <p class="source-note">BPA : Yahoo Finance. Attention, le BPA publié est parfois en normes comptables (GAAP) alors que le consensus est ajusté : une surprise très forte est à vérifier dans le communiqué. Réaction : clôture de la veille de la publication jusqu'à la clôture du lendemain.</p>`;
 }
 
 function perfSince(s, days, ytd = false) {
@@ -839,7 +839,7 @@ async function renderNotebook(ticker) {
     qs(sb.from("company_journal").select("*").eq("ticker", ticker).order("created_at", { ascending: false }).limit(30)),
     qs(sb.from("news_flags").select("*, news(*)").eq("ticker", ticker).eq("pinned", true).order("updated_at", { ascending: false }).limit(20)),
   ]);
-  if (state.view !== "companies" || !$("#cd-notebook")) return;
+  if (state.view !== "companies" || !box.isConnected) return;
   if (notesRows.error) {
     box.innerHTML = `<div class="subhead">Carnet de suivi</div><div class="empty">Pour activer le carnet partagé, lancez le fichier SQL 004 dans Supabase.</div>`;
     return;
@@ -876,19 +876,19 @@ async function renderNotebook(ticker) {
   };
   box.querySelectorAll("[data-note]").forEach((ta) => {
     let t;
-    const st = $(`#nf-${ta.dataset.note}-st`);
+    const st = box.querySelector(`#nf-${ta.dataset.note}-st`);
     const grow = () => { ta.style.height = "auto"; ta.style.height = Math.max(64, ta.scrollHeight + 4) + "px"; };
     grow();
     ta.oninput = () => { grow(); st.textContent = "…"; clearTimeout(t); t = setTimeout(async () => { if (await save({ [ta.dataset.note]: ta.value }, true)) st.textContent = "enregistré"; }, 900); };
   });
   const saveList = async (l) => { await save({ checklist: l }, true); renderNotebook(ticker); };
   box.querySelectorAll("[data-check]").forEach((cb) => (cb.onchange = () => { const l = list.map((x) => ({ ...x })); l[cb.dataset.check].ok = cb.checked; saveList(l); }));
-  $("#cl-reset").onclick = () => saveList(list.map((x) => ({ ...x, ok: false })));
-  $("#cl-add").onclick = () => {
+  box.querySelector("#cl-reset").onclick = () => saveList(list.map((x) => ({ ...x, ok: false })));
+  box.querySelector("#cl-add").onclick = () => {
     openModal("Nouvelle étape", `<form class="form" id="step-form"><label>Étape<input name="t" required placeholder="Vérifier le carnet de commandes…"></label><div><button class="pill-btn">Ajouter</button></div></form>`);
     $("#step-form").onsubmit = (e) => { e.preventDefault(); closeModal(); saveList([...list, { t: new FormData(e.target).get("t"), ok: false }]); };
   };
-  $("#journal-form").onsubmit = async (e) => {
+  box.querySelector("#journal-form").onsubmit = async (e) => {
     e.preventDefault();
     const body = new FormData(e.target).get("body").trim();
     if (!body) return;
