@@ -54,6 +54,7 @@
           <button data-mega="companies">Sociétés</button>
           <button data-mega="settings">Réglages</button>
         </nav>
+        <button id="search-btn" class="icon-btn" aria-label="Rechercher (Ctrl K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg></button>
         <button id="refresh" class="icon-btn" aria-label="Actualiser"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg></button>
         <button id="burger" class="icon-btn burger" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
       </div>
@@ -82,6 +83,24 @@
     </section>
 
     <main id="view" class="wrap"></main>
+
+    <!-- Barre d'onglets (mobile) -->
+    <nav class="tabbar" id="tabbar">
+      <button data-tab="feed"><svg viewBox="0 0 24 24"><path d="M5 5h14M5 10h14M5 15h9M5 20h6"/></svg><span>Fil</span></button>
+      <button data-tab="agenda"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M9 3v5M15 3v5"/></svg><span>Agenda</span></button>
+      <button data-tab="companies"><svg viewBox="0 0 24 24"><path d="M4 20V9l5-3v14M9 20V4l6 3v13M15 20v-9l5 2v7M3 20h18"/></svg><span>Sociétés</span></button>
+      <button data-tab="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><span>Recherche</span></button>
+      <button data-tab="settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>Réglages</span></button>
+    </nav>
+
+    <!-- Recherche rapide -->
+    <div id="search" class="search hidden">
+      <div class="search-box">
+        <div class="search-input"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg>
+          <input id="search-input" placeholder="Société, ticker ou mot-clé dans les news" autocomplete="off"><kbd>Échap</kbd></div>
+        <div id="search-results" class="search-results"></div>
+      </div>
+    </div>
 
     <footer class="site-footer">
       <div class="wrap">

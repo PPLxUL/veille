@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       command:
-        description: "Commande (tick, news, prices, calendar, reminders, morning, reactions, reclassify)"
+        description: "Commande (tick, news, prices, calendar, market, reminders, morning, reactions, reclassify)"
         default: news
 
 permissions:
@@ -45,7 +45,7 @@ jobs:
         run: |
           case "${{ github.event_name }}:${{ github.event.schedule }}" in
             workflow_dispatch:*)          python -m veille ${{ github.event.inputs.command }} ;;
-            "schedule:15 5 * * *")        python -m veille calendar; python -m veille news; python -m veille morning ;;
+            "schedule:15 5 * * *")        python -m veille calendar; python -m veille market; python -m veille news; python -m veille morning ;;
             "schedule:0 17 * * *")        python -m veille reminders ;;
             "schedule:*/10 6-21 * * 1-5") python -m veille news; python -m veille prices ;;
             *)                            python -m veille news ;;

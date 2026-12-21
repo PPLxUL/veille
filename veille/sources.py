@@ -185,3 +185,69 @@ def finnhub_earnings(ticker, days_ahead=200):
     r.raise_for_status()
     return [{"type": "EARNINGS", "date": e["date"], "confirmed": 0, "source": "finnhub",
              "hour": e.get("hour")} for e in r.json().get("earningsCalendar", [])]
+
+
+# ---------------------------------------------------------------- Données de marché (Yahoo Finance, quotidien)
+def price_history(tickers, period="2y"):
+    """Clôtures quotidiennes : [{ticker, date, close, change_pct}]."""
+    import yfinance as yf
+    rows = []
+    for t in tickers:
+        try:
+            h = yf.Ticker(t).history(period=period, auto_adjust=False)
+        except Exception as exc:
+            print(f"[historique] {t} : {exc}")
+            continue
+        if h is None or h.empty or "Close" not in h:
+            continue
+        close = h["Close"].dropna()
+        chg = close.pct_change() * 100
+        for idx, v in close.items():
+            c = chg.get(idx)
+            rows.append({"ticker": t, "date": idx.date().isoformat(), "close": round(float(v), 4),
+                         "change_pct": None if c != c or c is None else round(float(c), 3)})
+    return rows
+
+
+FUNDAMENTAL_KEYS = {
+    "marketCap": "market_cap", "enterpriseValue": "ev", "currency": "currency", "trailingPE": "pe",
+    "forwardPE": "pe_fwd", "enterpriseToEbitda": "ev_ebitda", "enterpriseToRevenue": "ev_sales",
+    "priceToBook": "pb", "dividendRate": "div_rate", "fiftyTwoWeekHigh": "high_52w", "fiftyTwoWeekLow": "low_52w",
+    "targetMeanPrice": "target", "numberOfAnalystOpinions": "analysts", "recommendationKey": "reco",
+    "beta": "beta", "revenueGrowth": "rev_growth", "ebitdaMargins": "ebitda_margin", "sector": "sector",
+    "industry": "industry", "country": "country", "longBusinessSummary": "summary",
+}
+
+
+def fundamentals(ticker):
+    """Multiples, consensus et profil (Yahoo Finance). Données indicatives, pas FactSet."""
+    import yfinance as yf
+    info = yf.Ticker(ticker).info or {}
+    data = {}
+    for k, v in FUNDAMENTAL_KEYS.items():
+        x = info.get(k)
+        if x is None or (isinstance(x, float) and x != x):
+            continue
+        data[v] = x
+    if ticker.endswith(".L") and info.get("currency") == "GBp":
+        data["currency"] = "GBp"  # pence : les montants par action sont en pence, la capitalisation en livres
+    if isinstance(data.get("summary"), str):
+        data["summary"] = data["summary"][:900]
+    return data
+
+
+def earnings_history(ticker, limit=12):
+    """Résultats passés : BPA attendu, publié et surprise (Yahoo Finance)."""
+    import yfinance as yf
+    df = yf.Ticker(ticker).get_earnings_dates(limit=limit)
+    rows = []
+    if df is None or df.empty:
+        return rows
+    for idx, r in df.iterrows():
+        act = r.get("Reported EPS")
+        if act is None or act != act:
+            continue  # date future
+        num = lambda x: None if x is None or x != x else round(float(x), 4)
+        rows.append({"ticker": ticker, "date": idx.date().isoformat(), "eps_estimate": num(r.get("EPS Estimate")),
+                     "eps_actual": num(act), "surprise_pct": num(r.get("Surprise(%)"))})
+    return rows

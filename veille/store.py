@@ -134,6 +134,17 @@ class SupabaseStore:
     def upsert_price(self, ticker, date, close, chg):
         self._post("prices", [{"ticker": ticker, "date": date, "close": close, "change_pct": chg}], on_conflict="ticker,date")
 
+    def upsert_prices(self, rows):
+        for i in range(0, len(rows), 1000):
+            self._post("prices", rows[i:i + 1000], on_conflict="ticker,date")
+
+    def upsert_fundamentals(self, rows):
+        self._post("fundamentals", [{**r, "updated_at": dt.datetime.now(dt.timezone.utc).isoformat()} for r in rows],
+                   on_conflict="ticker")
+
+    def upsert_earnings_history(self, rows):
+        self._post("earnings_history", rows, on_conflict="ticker,date")
+
     def add_price_alert(self, ticker, date, direction, chg):
         rows = self._post("price_alerts", [{"ticker": ticker, "date": date, "direction": direction, "change_pct": chg}],
                           on_conflict="ticker,date,direction", ignore=True, returning=True)
@@ -232,6 +243,21 @@ class SqliteStore:
 
     def upsert_price(self, ticker, date, close, chg):
         self.con.execute("INSERT OR REPLACE INTO prices VALUES (?,?,?,?)", (ticker, date, close, chg))
+        self.con.commit()
+
+    def upsert_prices(self, rows):
+        self.con.executemany("INSERT OR REPLACE INTO prices VALUES (?,?,?,?)",
+                             [(r["ticker"], r["date"], r["close"], r["change_pct"]) for r in rows])
+        self.con.commit()
+
+    def upsert_fundamentals(self, rows):
+        self.con.executemany("INSERT OR REPLACE INTO fundamentals (ticker, data) VALUES (?,?)",
+                             [(r["ticker"], json.dumps(r["data"])) for r in rows])
+        self.con.commit()
+
+    def upsert_earnings_history(self, rows):
+        self.con.executemany("INSERT OR REPLACE INTO earnings_history VALUES (?,?,?,?,?)",
+                             [(r["ticker"], r["date"], r["eps_estimate"], r["eps_actual"], r["surprise_pct"]) for r in rows])
         self.con.commit()
 
     def add_price_alert(self, ticker, date, direction, chg):

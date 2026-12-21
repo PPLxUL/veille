@@ -51,6 +51,21 @@ CREATE TABLE IF NOT EXISTS price_alerts (
     change_pct  REAL,
     PRIMARY KEY (ticker, date, direction)
 );
+
+CREATE TABLE IF NOT EXISTS fundamentals (
+    ticker      TEXT PRIMARY KEY,
+    data        TEXT NOT NULL DEFAULT '{}',
+    updated_at  TEXT DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS earnings_history (
+    ticker        TEXT NOT NULL,
+    date          TEXT NOT NULL,
+    eps_estimate  REAL,
+    eps_actual    REAL,
+    surprise_pct  REAL,
+    PRIMARY KEY (ticker, date)
+);
 """
 
 

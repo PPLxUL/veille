@@ -7,6 +7,7 @@
     python -m veille reminders  # rappels de la veille (résultats, Fed, BCE), à lancer vers 18h
     python -m veille morning    # récap du matin par mail (optionnel)
     python -m veille reclassify # applique les nouvelles règles de classement aux news des 90 derniers jours
+    python -m veille market     # historique des cours, multiples, résultats passés
     python -m veille reactions  # data/reactions.csv : news importantes + réaction du cours J et J+1
     python -m veille loop       # tout en continu (machine allumée en permanence)
 """
@@ -278,6 +279,32 @@ def run_loop(cfg, store):
         time.sleep(120)
 
 
+# ------------------------------------------------------------------ DONNÉES DE MARCHÉ (quotidien)
+def run_market(cfg, store):
+    """Historique 2 ans des cours, multiples/consensus et résultats passés (BPA publié vs attendu)."""
+    companies = store.companies()
+    tickers = [c["ticker"] for c in companies] + [i["ticker"] for i in cfg.get("indices", [])]
+    rows = sources.price_history(tickers)
+    store.upsert_prices(rows)
+    print(f"[marché] {len(rows)} clôtures historiques")
+    fund, hist = [], []
+    for c in companies:
+        try:
+            fund.append({"ticker": c["ticker"], "data": sources.fundamentals(c["ticker"])})
+        except Exception as exc:
+            print(f"[marché] fondamentaux {c['ticker']} : {exc}")
+        try:
+            hist += sources.earnings_history(c["ticker"])
+        except Exception as exc:
+            print(f"[marché] résultats passés {c['ticker']} : {exc}")
+    try:
+        store.upsert_fundamentals(fund)
+        store.upsert_earnings_history(hist)
+        print(f"[marché] {len(fund)} fiches, {len(hist)} publications passées")
+    except Exception as exc:  # tables créées par supabase/003_marches.sql
+        print(f"[marché] tables absentes ? lancer supabase/003_marches.sql : {exc}")
+
+
 def run_tick(cfg, store):
     """Passage court lancé toutes les 5 minutes : news puis cours."""
     run_news(cfg, store)
@@ -285,7 +312,7 @@ def run_tick(cfg, store):
 
 
 COMMANDS = {"tick": run_tick, "news": run_news, "prices": run_prices, "calendar": run_calendar, "reminders": run_reminders,
-            "morning": run_morning, "reactions": run_reactions, "reclassify": run_reclassify, "loop": run_loop}
+            "morning": run_morning, "reactions": run_reactions, "reclassify": run_reclassify, "market": run_market, "loop": run_loop}
 
 
 def main():
