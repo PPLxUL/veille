@@ -19,15 +19,29 @@ const PRESS = ["Reuters", "Bloomberg", "Financial Times", "Wall Street Journal",
   "The Economist", "MarketScreener", "Les Echos", "Boursorama", "Zonebourse", "L'Agefi", "Le Figaro", "La Tribune",
   "Investir", "BFM Bourse", "Le Monde"];
 const INDEX_NAMES = { "^GSPC": "S&P 500", "^STOXX": "Stoxx 600" };
+const TEAM = CFG.team || ["Mathis", "Hugo"];
+const VIEWS = ["home", "feed", "agenda", "companies", "settings"];
 const SETTINGS_TABS = { notifications: "Notifications", priorites: "Priorités", sources: "Sources de presse",
   alertes: "Alertes", silence: "Heures de silence", compte: "Compte" };
 
 const state = { user: null, profile: null, companies: [], prices: {}, hist: {}, nextEarnings: {}, view: "feed", sub: null,
-  minImp: 2, agendaType: "all", feedCat: "", feedOfficial: false, range: "1A" };
-// Dernière visite : les news publiées depuis sont marquées « Nouveau »
-const SEEN_KEY = "vela-seen";
-const prevSeen = Number(localStorage.getItem(SEEN_KEY) || Date.now());
-setTimeout(() => localStorage.setItem(SEEN_KEY, String(Date.now())), 4000);
+  minImp: 2, agendaType: "all", feedCat: "", feedOfficial: false, range: "1A", flags: {}, newsById: {} };
+const me = () => TEAM.find((n) => state.user?.email.toLowerCase().includes(n.toLowerCase())) || state.profile?.display_name || state.user?.email.split("@")[0];
+// Repère de lecture par société : ce qui a été publié après est « non lu »
+const markOf = (t) => Date.parse(state.profile?.read_marks?.[t] || "") || Date.now() - 3 * 864e5;
+const isUnread = (n) => n.published && Date.parse(n.published) > markOf(n.ticker);
+async function markRead(tickers) {
+  const marks = { ...(state.profile.read_marks || {}) }, now = new Date().toISOString();
+  tickers.forEach((t) => (marks[t] = now));
+  state.profile.read_marks = marks;
+  const { error } = await sb.from("profiles").update({ read_marks: marks }).eq("user_id", state.user.id);
+  if (error) console.warn("read_marks :", error.message);
+}
+async function loadFlags() {
+  const rows = await qs(sb.from("news_flags").select("*").limit(2000));
+  state.flags = Object.fromEntries(rows.map((f) => [f.news_id, f]));
+}
+
 
 // ------------------------------------------------------------------ utilitaires
 const $ = (s) => document.querySelector(s);
@@ -125,7 +139,7 @@ async function start(user) {
   $("#app").classList.remove("hidden");
   $("#util-user").textContent = user.email.split("@")[0];
   await loadProfile();
-  await loadCompanies();
+  await Promise.all([loadCompanies(), loadFlags()]);
   routeFromHash();
   registerSW();
 }
@@ -139,7 +153,7 @@ function go(view, sub = null, push = true) {
   closeMega(); closeSearch();
   document.querySelectorAll(".main-nav button").forEach((b) => b.classList.toggle("active", (b.dataset.nav || b.dataset.mega) === view));
   document.querySelectorAll(".tabbar button").forEach((b) => b.classList.toggle("active", b.dataset.tab === view));
-  ({ feed: renderFeed, agenda: renderAgenda, companies: renderCompanies, settings: renderSettings })[view]?.();
+  ({ home: renderHome, feed: renderFeed, agenda: renderAgenda, companies: renderCompanies, settings: renderSettings })[view]?.();
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 document.addEventListener("click", (e) => {
@@ -151,8 +165,8 @@ document.addEventListener("click", (e) => {
 });
 function routeFromHash() {
   if (!state.user) return;
-  const [v, s] = (location.hash.slice(1) || "feed").split(":");
-  go(["feed", "agenda", "companies", "settings"].includes(v) ? v : "feed", s ? decodeURIComponent(s) : null, false);
+  const [v, s] = (location.hash.slice(1) || "home").split(":");
+  go(VIEWS.includes(v) ? v : "home", s ? decodeURIComponent(s) : null, false);
 }
 window.addEventListener("popstate", routeFromHash);
 window.addEventListener("hashchange", routeFromHash);
@@ -178,7 +192,7 @@ function megaColumns() {
   const link = (target, label, sub = "") => `<li><a href="#" data-go="${esc(target)}">${esc(label)}</a>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</li>`;
   return {
     feed: `<div class="mega-col"><h4><a href="#" data-go="feed">Fil d'actualité</a></h4><ul>
-      ${link("feed", "Toutes les sociétés")}${covered().map((c) => link("feed:" + c.ticker, c.name)).join("")}${link("feed:peers", "Peers")}</ul></div>`,
+      ${link("home", "Ma journée")}${link("feed", "Toutes les sociétés")}${covered().map((c) => link("feed:" + c.ticker, c.name)).join("")}${link("feed:peers", "Peers")}</ul></div>`,
     agenda: `<div class="mega-col"><h4><a href="#" data-go="agenda">Agenda</a></h4><ul>
       ${link("agenda", "Prochains événements")}<li><a href="#" id="mega-add-event">Ajouter un événement</a></li>
       <li><a href="#" id="mega-ics">Calendrier Outlook</a></li></ul></div>`,
@@ -205,7 +219,7 @@ function openMega(section) {
 function closeMega() { $("#mega").classList.add("hidden"); document.body.style.overflow = ""; }
 
 function hero({ crumbs, title, intro, chips = "" }) {
-  $("#crumbs").innerHTML = [`<a href="#" data-go="feed">Vela</a>`, ...crumbs].join("<span>›</span>");
+  $("#crumbs").innerHTML = [`<a href="#" data-go="home">Vela</a>`, ...crumbs].join("<span>›</span>");
   $("#hero-title").textContent = title;
   $("#hero-intro").textContent = intro;
   $("#hero-chips").innerHTML = chips;
@@ -214,7 +228,8 @@ function hero({ crumbs, title, intro, chips = "" }) {
 function sideLayout(tabsHtml, bodyHtml) {
   return `<div class="side"><nav class="side-tabs">${tabsHtml}</nav><div class="side-body" id="side-body">${bodyHtml}</div></div>`;
 }
-const tabBtn = (target, label, active, extra = "") => `<button data-go="${esc(target)}" class="${active ? "active" : ""} ${extra}">${esc(label)}</button>`;
+const tabBtn = (target, label, active, extra = "", badge = 0) =>
+  `<button data-go="${esc(target)}" class="${active ? "active" : ""} ${extra}">${esc(label)}${badge ? `<span class="count unread">${badge > 99 ? "99+" : badge}</span>` : ""}</button>`;
 
 // ------------------------------------------------------------------ données
 async function loadProfile() {
@@ -252,7 +267,9 @@ const STOP = new Set("the and for with from that this after over into amid says 
 function storyKey(n) {
   const t = cleanTitle(n).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
   const nums = new Set((t.match(/\d+(?:[.,]\d+)?/g) || []).map((x) => x.replace(",", ".")).filter((x) => !/^(19|20)\d\d$/.test(x) && x.length > 1));
-  const words = new Set(t.replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 3 && !STOP.has(w)));
+  const co = state.companies.find((c) => c.ticker === n.ticker);
+  const own = new Set([co?.name, ...(co?.aliases || [])].join(" ").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/[^a-z0-9]+/));
+  const words = new Set(t.replace(/[^a-z0-9 ]/g, " ").split(/\s+/).filter((w) => w.length > 3 && !STOP.has(w) && !own.has(w)));
   return { nums, words };
 }
 function sameStory(a, b) {
@@ -260,7 +277,7 @@ function sameStory(a, b) {
   for (const w of a.words) if (b.words.has(w)) inter++;
   const jac = inter / Math.max(1, a.words.size + b.words.size - inter);
   const num = [...a.nums].some((x) => b.nums.has(x) && (x.includes(".") || x.length >= 2));
-  return jac >= 0.4 || (num && inter >= 1);
+  return jac >= 0.4 || inter >= 3 || (num && inter >= 1);
 }
 // Regroupe les articles qui parlent du même sujet (même société, moins de 48 h d'écart)
 function clusterNews(rows) {
@@ -278,16 +295,53 @@ function clusterNews(rows) {
   return out;
 }
 let clusterSeq = 0;
+const ICON_PIN = `<svg viewBox="0 0 24 24"><path d="M7 4h10v16l-5-3.5L7 20z"/></svg>`;
+const ICON_ASSIGN = `<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5"/></svg>`;
 function newsRow(n, opts = {}) {
-  const official = OFFICIAL.has(n.source);
+  state.newsById[n.id] = n;
+  const official = OFFICIAL.has(n.source), f = state.flags[n.id] || {};
   const when = n.published ? (opts.date ? `${fmtShort(n.published)} · ${fmtTime(n.published)}` : fmtTime(n.published)) : "";
-  const isNew = n.published && new Date(n.published).getTime() > prevSeen;
-  return `<a class="news imp-${n.importance}" href="${esc(n.url)}" target="_blank" rel="noopener">
+  const todo = f.assignee && !f.done;
+  return `<div class="news imp-${n.importance} ${f.pinned ? "pinned" : ""}" data-news="${esc(n.id)}">
     <div class="meta"><span class="imp"></span><b>${esc(nameOf(n.ticker))}</b><i>·</i>
       <span class="${official ? "official" : ""}">${esc(srcLabel(n))}</span><i>·</i><span>${esc(CATEGORIES[n.category] || n.category)}</span>
-      <i>·</i><span class="num">${when}</span>${isNew ? `<span class="new">Nouveau</span>` : ""}</div>
-    <div class="title">${esc(cleanTitle(n))}</div></a>`;
+      <i>·</i><span class="num">${when}</span>${isUnread(n) ? `<span class="new">Nouveau</span>` : ""}
+      <span class="acts ${f.pinned || todo ? "on" : ""}">
+        <button data-act="pin" class="${f.pinned ? "on" : ""}" title="${f.pinned ? "Retirer du dossier" : "Épingler dans le dossier de la société"}" aria-label="Épingler">${ICON_PIN}</button>
+        <button data-act="assign" class="${todo ? "on" : ""}" title="À traiter par…" aria-label="Assigner">${ICON_ASSIGN}</button></span></div>
+    <a class="title" href="${esc(n.url)}" target="_blank" rel="noopener">${esc(cleanTitle(n))}</a>
+    ${todo ? `<div class="flag">À traiter : <b>${esc(f.assignee)}</b>${f.comment ? ` <em>${esc(f.comment)}</em>` : ""}<button data-act="done">Fait</button></div>` : ""}</div>`;
 }
+async function saveFlag(n, patch) {
+  const row = { ...(state.flags[n.id] || {}), news_id: n.id, ticker: n.ticker, ...patch, updated_by: me(), updated_at: new Date().toISOString() };
+  const { error } = await sb.from("news_flags").upsert(row);
+  if (error) { toast(/relation|exist|schema/i.test(error.message) ? "Lancez d'abord le fichier SQL 004 dans Supabase" : "Erreur : " + error.message); return false; }
+  state.flags[n.id] = row;
+  document.querySelectorAll(`[data-news="${CSS.escape(n.id)}"]`).forEach((el) => (el.outerHTML = newsRow(n, { date: el.querySelector(".num")?.textContent.includes(" · ") })));
+  return true;
+}
+document.addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-act]");
+  if (!b) return;
+  const n = state.newsById[b.closest("[data-news]")?.dataset.news];
+  if (!n) return;
+  e.preventDefault();
+  const f = state.flags[n.id] || {};
+  if (b.dataset.act === "pin") { if (await saveFlag(n, { pinned: !f.pinned })) toast(f.pinned ? "Retirée du dossier" : "Épinglée dans le dossier de " + nameOf(n.ticker)); }
+  if (b.dataset.act === "done") { if (await saveFlag(n, { done: true })) toast("Marquée comme traitée"); }
+  if (b.dataset.act === "assign") {
+    openModal("À traiter", `<p class="lead" style="margin-top:0">${esc(cleanTitle(n))}</p>
+      <form class="form" id="assign-form"><div class="who">${TEAM.map((t) => `<label class="src"><input type="radio" name="who" value="${esc(t)}" ${(f.assignee || me()) === t ? "checked" : ""}> ${esc(t)}</label>`).join("")}</div>
+      <label>Commentaire (optionnel)<input name="comment" value="${esc(f.comment || "")}" placeholder="À intégrer dans la note, vérifier l'impact sur la guidance…"></label>
+      <div class="actions"><button class="pill-btn">Enregistrer</button>${f.assignee ? `<button type="button" class="pill-btn outline" id="assign-clear">Retirer</button>` : ""}</div></form>`);
+    $("#assign-form").onsubmit = async (ev) => {
+      ev.preventDefault();
+      const fd = Object.fromEntries(new FormData(ev.target));
+      if (await saveFlag(n, { assignee: fd.who, comment: fd.comment || null, done: false })) { closeModal(); toast("À traiter par " + fd.who); }
+    };
+    $("#assign-clear")?.addEventListener("click", async () => { if (await saveFlag(n, { assignee: null, comment: null, done: false })) closeModal(); });
+  }
+});
 function clusterRow(c, opts = {}) {
   if (!c.others.length) return newsRow(c.lead, opts);
   const id = "cl" + ++clusterSeq;
@@ -344,19 +398,42 @@ function renderFeed() {
   });
   document.querySelectorAll("[data-imp]").forEach((b) => (b.onclick = () => { state.minImp = Number(b.dataset.imp); renderFeed(); }));
 
-  const tabs = tabBtn("feed", "Toutes les sociétés", sub === "all") +
-    `<div class="group">Couverture</div>` + covered().map((c) => tabBtn("feed:" + c.ticker, c.name, sub === c.ticker, "covered")).join("") +
-    `<div class="group">Autres</div>` + tabBtn("feed:peers", "Peers", sub === "peers");
+  const tabs = feedTabs(sub, state.unread || {});
   const body = `<h3>${esc(label)}</h3><div class="toolbar">
       <select id="feed-category"><option value="">Toutes catégories</option>${Object.entries(CATEGORIES).map(([k, v]) =>
         `<option value="${k}" ${state.feedCat === k ? "selected" : ""}>${v}</option>`).join("")}</select>
-      <label class="check"><input type="checkbox" id="feed-official" ${state.feedOfficial ? "checked" : ""}> Communiqués officiels seulement</label></div>
+      <label class="check"><input type="checkbox" id="feed-official" ${state.feedOfficial ? "checked" : ""}> Communiqués officiels seulement</label>
+      <button class="pill-btn light" id="feed-read" style="margin-left:auto">Tout marquer comme lu</button></div>
     <div id="feed-list">${'<div class="skeleton"></div>'.repeat(5)}</div>`;
   $("#view").innerHTML = marketStrip() + (sub === "all" ? `<div id="headlines"></div>` : "") + sideLayout(tabs, body);
   $("#feed-category").onchange = (e) => { state.feedCat = e.target.value; loadFeedList(); };
   $("#feed-official").onchange = (e) => { state.feedOfficial = e.target.checked; loadFeedList(); };
+  $("#feed-read").onclick = async () => {
+    const ts = sub === "all" ? state.companies.map((c) => c.ticker) : sub === "peers" ? peers().map((c) => c.ticker) : [sub];
+    await markRead(ts); toast("Tout est marqué comme lu"); renderFeed();
+  };
   if (sub === "all") loadHeadlines().catch(console.error);
-  loadFeedList().catch(console.error);
+  loadFeedList().then(() => {
+    // ouvrir l'onglet d'une société vaut lecture (après quelques secondes)
+    if (sub !== "all" && sub !== "peers") setTimeout(() => state.view === "feed" && state.sub === sub && markRead([sub]).then(refreshUnread), 3000);
+  }).catch(console.error);
+  refreshUnread();
+}
+function feedTabs(sub, u) {
+  const sum = (list) => list.reduce((a, c) => a + (u[c.ticker] || 0), 0);
+  return tabBtn("feed", "Toutes les sociétés", sub === "all", "", sum(covered())) +
+    `<div class="group">Couverture</div>` + covered().map((c) => tabBtn("feed:" + c.ticker, c.name, sub === c.ticker, "covered", u[c.ticker])).join("") +
+    `<div class="group">Autres</div>` + tabBtn("feed:peers", "Peers", sub === "peers", "", sum(peers()));
+}
+// Non-lus par société (news importantes des 14 derniers jours publiées après le repère de lecture)
+async function refreshUnread() {
+  const since = new Date(Date.now() - 14 * 864e5).toISOString();
+  const rows = visibleNews(await qs(sb.from("news").select("id,ticker,title,published,importance,category,source,publisher").gte("importance", 2).gte("published", since).limit(1000)));
+  const u = {};
+  for (const c of clusterNews(rows.filter(isUnread).sort((a, b) => b.published.localeCompare(a.published)))) u[c.lead.ticker] = (u[c.lead.ticker] || 0) + 1;
+  state.unread = u;
+  if (state.view === "feed") { const el = document.querySelector(".side-tabs"); if (el) el.innerHTML = feedTabs(state.sub || "all", u); }
+  return u;
 }
 
 // À la une : les sujets des 3 derniers jours, classés par importance puis par nombre de sources qui en parlent
@@ -388,6 +465,78 @@ async function loadFeedList() {
   const list = $("#feed-list");
   if (!list) return;
   list.innerHTML = rows.length ? newsListHtml(rows) : `<div class="empty">Aucune news pour ces filtres. Essayez « Tout » en haut de page.</div>`;
+}
+
+// ------------------------------------------------------------------ MA JOURNÉE
+function eventRow(e) {
+  const co = state.companies.find((c) => c.ticker === e.ticker);
+  const d = new Date(e.date + "T12:00:00");
+  const main = e.type === "CUSTOM" ? esc(e.title) : e.ticker ? esc(nameOf(e.ticker)) : esc(e.title.replace(/^(Fed|BCE) : /, ""));
+  const subl = [e.time ? e.time.slice(0, 5) + " heure de Paris" : "", e.ticker && !e.confirmed ? "date estimée" : ""].filter(Boolean).join(" · ");
+  return `<div class="event ${co?.status === "covered" ? "covered" : ""}" ${e.ticker ? `data-go="companies:${esc(e.ticker)}" style="cursor:pointer"` : ""}>
+    <div class="d"><b>${d.getDate()}</b><span>${d.toLocaleDateString("fr-FR", { weekday: "short" })}</span></div>
+    <div class="w"><span class="type">${EVENT_TYPES[e.type] || e.type}</span>${main}${subl ? `<small>${subl}</small>` : ""}</div><span></span></div>`;
+}
+
+async function renderHome() {
+  const today = todayISO();
+  const longDate = new Date().toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", timeZone: "Europe/Paris" });
+  const hour = Number(new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", timeZone: "Europe/Paris" }).slice(0, 2));
+  hero({
+    crumbs: [`<a href="#" data-go="home">Ma journée</a>`],
+    title: `${hour >= 18 ? "Bonsoir" : "Bonjour"} ${me()}`,
+    intro: longDate[0].toUpperCase() + longDate.slice(1) + ". L'essentiel sur vos sociétés : ce qui est prévu, ce qui a bougé, ce qui reste à lire et à traiter.",
+    chips: `<button class="chip" id="home-search">Rechercher</button><button class="chip" data-go="feed">Tout le fil</button><button class="chip" data-go="agenda">Agenda</button>`,
+  });
+  $("#home-search").onclick = openSearch;
+  $("#view").innerHTML = marketStrip() + `
+    <div class="home-grid">
+      <section class="home-sec"><h2>Aujourd'hui et demain <a href="#" data-go="agenda">Agenda</a></h2><div class="rule"></div><div id="h-events"><div class="skeleton"></div></div></section>
+      <section class="home-sec"><h2>Mouvements du jour <a href="#" data-go="companies">Sociétés</a></h2><div class="rule"></div><div id="h-moves"></div></section>
+    </div>
+    <section class="home-sec"><h2>À traiter <span class="muted small" id="h-todo-count"></span></h2><div class="rule"></div><div id="h-todo"><div class="skeleton"></div></div></section>
+    <section class="home-sec"><h2><span>Non lues sur vos sociétés</span><button id="h-read">Tout marquer comme lu</button></h2><div class="rule"></div><div id="h-unread"><div class="skeleton"></div><div class="skeleton"></div></div></section>
+    <div class="home-grid">
+      <section class="home-sec"><h2>Épinglées récemment</h2><div class="rule"></div><div id="h-pinned"></div></section>
+      <section class="home-sec"><h2>Cette semaine</h2><div class="rule"></div><div id="h-week"></div></section>
+    </div>`;
+
+  // Mouvements : sociétés suivies triées par variation absolue, point accent si le seuil est franchi
+  const moves = state.companies.map((c) => ({ c, p: state.prices[c.ticker] })).filter((x) => x.p?.change_pct != null && x.p.date >= new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10))
+    .sort((a, b) => Math.abs(b.p.change_pct) - Math.abs(a.p.change_pct)).slice(0, 8);
+  $("#h-moves").innerHTML = moves.map(({ c, p }) => {
+    const v = Number(p.change_pct), alert = Math.abs(v) >= Number(c.price_alert_pct || 5);
+    return `<div class="move ${alert ? "alert" : ""}" data-go="companies:${esc(c.ticker)}" style="cursor:pointer"><span><b>${esc(c.name)}</b><small>${c.status === "covered" ? "couverture" : "peer"}</small></span>
+      <span class="num">${fmtNum(p.close)}</span><span class="pill ${dir(v)}">${fmtChg(v)}</span></div>`;
+  }).join("") || `<div class="empty">Pas encore de cours aujourd'hui.</div>`;
+
+  const in2 = new Date(Date.now() + 864e5).toISOString().slice(0, 10), in8 = new Date(Date.now() + 8 * 864e5).toISOString().slice(0, 10);
+  const since = new Date(Date.now() - 14 * 864e5).toISOString();
+  const cov = covered().map((c) => c.ticker);
+  const [events, unreadRows, flagged] = await Promise.all([
+    q(sb.from("events").select("*").gte("date", today).lte("date", in8).order("date").order("time")),
+    cov.length ? q(sb.from("news").select("*").in("ticker", cov).gte("importance", 2).gte("published", since).order("published", { ascending: false }).limit(300)) : [],
+    qs(sb.from("news_flags").select("*, news(*)").order("updated_at", { ascending: false }).limit(200)),
+  ]);
+  if (state.view !== "home") return;
+  flagged.forEach((f) => (state.flags[f.news_id] = { ...f, news: undefined }));
+
+  const soon = events.filter((e) => e.date <= in2);
+  const next = events.find((e) => e.date > in2);
+  $("#h-events").innerHTML = soon.map(eventRow).join("") ||
+    `<div class="empty">Rien de prévu aujourd'hui ni demain.${next ? ` Prochain : ${esc(EVENT_TYPES[next.type] || next.type)} ${esc(next.ticker ? nameOf(next.ticker) : "")} le ${dateFR(next.date)}.` : ""}</div>`;
+  $("#h-week").innerHTML = events.filter((e) => e.date > in2).map(eventRow).join("") || `<div class="empty">Semaine calme.</div>`;
+
+  const todo = flagged.filter((f) => f.assignee && !f.done && f.news).sort((a, b) => (b.assignee === me()) - (a.assignee === me()));
+  $("#h-todo-count").textContent = todo.length ? `${todo.filter((f) => f.assignee === me()).length} pour vous, ${todo.length} au total` : "";
+  $("#h-todo").innerHTML = todo.length ? todo.map((f) => newsRow(f.news, { date: true })).join("") : `<div class="empty">Rien à traiter. Utilisez l'icône personne sur une news pour l'assigner à ${esc(TEAM.join(" ou "))}.</div>`;
+
+  const unread = visibleNews(unreadRows).filter(isUnread);
+  $("#h-unread").innerHTML = unread.length ? newsListHtml(unread.slice(0, 60), { byDay: true }) : `<div class="empty">Vous êtes à jour sur vos sociétés.</div>`;
+  $("#h-read").onclick = async () => { await markRead(state.companies.map((c) => c.ticker)); toast("Tout est marqué comme lu"); renderHome(); };
+
+  const pinned = flagged.filter((f) => f.pinned && f.news).slice(0, 6);
+  $("#h-pinned").innerHTML = pinned.length ? pinned.map((f) => newsRow(f.news, { date: true })).join("") : `<div class="empty">Épinglez une news (icône marque-page) pour la garder dans le dossier de la société.</div>`;
 }
 
 // ------------------------------------------------------------------ AGENDA
@@ -481,6 +630,7 @@ async function renderCompanies() {
     <div id="cd-fund"></div>
     <div class="actions"><button class="pill-btn light" id="cd-mute">${muted ? "Réactiver mes notifications" : "Couper mes notifications"}</button>
       <a class="pill-btn outline" data-go="feed:${esc(sub)}" href="#">Voir tout le fil</a></div>
+    <div id="cd-notebook"></div>
     <div class="subhead">Cours de bourse</div><div id="cd-chart"><div class="skeleton" style="height:260px"></div></div>
     <div id="cd-reactions"></div>
     <div id="cd-comps"></div>
@@ -496,6 +646,7 @@ async function renderCompanies() {
     renderCompanies();
   };
 
+  renderNotebook(sub).catch(console.error);
   const peerTickers = (c.peers || []).filter((t) => state.companies.some((x) => x.ticker === t));
   const since2y = new Date(Date.now() - 2 * 366 * 864e5).toISOString().slice(0, 10);
   const since1y = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
@@ -668,6 +819,86 @@ function renderComps(sub, peerTickers, fund, hists) {
     <tbody>${line(rows[0], "me")}${rows.slice(1).map((r) => line(r)).join("")}
     ${rows.length > 2 ? line({ ev: med("ev"), pe: med("pe"), m1: med("m1"), ytd: med("ytd"), y1: med("y1") }, "median") : ""}</tbody></table></div>
     <p class="source-note">Peers définis sur la fiche (bouton Modifier). Multiples Yahoo Finance, performances calculées sur les clôtures.</p>`;
+}
+
+// ------------------------------------------------------------------ CARNET PARTAGÉ (fiche société)
+const NOTE_FIELDS = [["thesis", "Thèse", "Pourquoi on suit cette société, notre angle…"], ["watch", "À surveiller", "KPI, risques, signaux qui changeraient l'avis…"],
+  ["catalysts", "Catalyseurs", "Contrats, régulation, CMD, opérations attendues…"], ["questions", "Questions pour les prochains résultats", "Ce qu'on veut entendre de la direction…"]];
+const DEFAULT_CHECKLIST = ["Relire la thèse et les questions", "Noter le consensus (CA, EBITDA, BPA)", "Lire le communiqué et la présentation",
+  "Écouter la conférence téléphonique", "Comparer à la guidance et au consensus", "Mettre à jour le modèle", "Rédiger le post LinkedIn"];
+const ago = (iso) => {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 6e4);
+  return m < 60 ? `il y a ${Math.max(1, m)} min` : m < 1440 ? `il y a ${Math.round(m / 60)} h` : fmtShort(iso);
+};
+
+async function renderNotebook(ticker) {
+  const box = $("#cd-notebook");
+  if (!box) return;
+  const [notesRows, journal, pins] = await Promise.all([
+    sb.from("company_notes").select("*").eq("ticker", ticker),
+    qs(sb.from("company_journal").select("*").eq("ticker", ticker).order("created_at", { ascending: false }).limit(30)),
+    qs(sb.from("news_flags").select("*, news(*)").eq("ticker", ticker).eq("pinned", true).order("updated_at", { ascending: false }).limit(20)),
+  ]);
+  if (state.view !== "companies" || !$("#cd-notebook")) return;
+  if (notesRows.error) {
+    box.innerHTML = `<div class="subhead">Carnet de suivi</div><div class="empty">Pour activer le carnet partagé, lancez le fichier SQL 004 dans Supabase.</div>`;
+    return;
+  }
+  const note = notesRows.data[0] || { ticker, checklist: [] };
+  const list = note.checklist?.length ? note.checklist : DEFAULT_CHECKLIST.map((t) => ({ t, ok: false }));
+  const done = list.filter((x) => x.ok).length;
+  const ne = state.nextEarnings[ticker];
+  pins.forEach((f) => (state.flags[f.news_id] = { ...f, news: undefined }));
+  box.innerHTML = `<div class="subhead" style="display:flex;justify-content:space-between"><span>Carnet de suivi</span>
+      <span style="text-transform:none;letter-spacing:0;font-weight:400">${note.updated_at ? `modifié par ${esc(note.updated_by || "")} ${ago(note.updated_at)}` : "partagé entre " + esc(TEAM.join(" et "))}</span></div>
+    <div class="notebook">${NOTE_FIELDS.map(([k, l, ph]) => `<div class="note-field"><label for="nf-${k}">${l}<small id="nf-${k}-st"></small></label>
+      <textarea id="nf-${k}" data-note="${k}" rows="3" placeholder="${ph}">${esc(note[k] || "")}</textarea></div>`).join("")}</div>
+    <div class="home-grid" style="gap:40px">
+      <section><div class="subhead" style="display:flex;justify-content:space-between"><span>Checklist résultats${ne ? ` · ${dateFR(ne.date)}` : ""}</span><span>${done} / ${list.length}</span></div>
+        <div class="progress"><i style="width:${(done / list.length) * 100}%"></i></div>
+        <div class="checklist">${list.map((x, i) => `<label class="${x.ok ? "ok" : ""}"><input type="checkbox" data-check="${i}" ${x.ok ? "checked" : ""}><span>${esc(x.t)}</span></label>`).join("")}</div>
+        <div class="actions" style="margin-top:12px"><button class="pill-btn light" id="cl-reset">Remettre à zéro</button><button class="pill-btn outline" id="cl-add">Ajouter une étape</button></div></section>
+      <section><div class="subhead">Journal</div>
+        <form class="journal-form" id="journal-form"><textarea name="body" rows="1" placeholder="Note datée : appel IR, idée, chiffre à retenir…" required></textarea><button class="pill-btn">Ajouter</button></form>
+        ${journal.map((j) => `<div class="journal-entry"><div class="meta"><b>${esc(j.author || "")}</b><span>${ago(j.created_at)}</span>
+          ${j.author === me() ? `<button data-jdel="${esc(j.id)}">Supprimer</button>` : ""}</div><p>${esc(j.body)}</p></div>`).join("") || `<div class="empty small">Aucune note pour l'instant.</div>`}</section>
+    </div>
+    <div class="subhead">Dossier : news épinglées</div>
+    ${pins.filter((f) => f.news).map((f) => newsRow(f.news, { date: true })).join("") || `<div class="empty small">Épinglez une news (icône marque-page) pour la retrouver ici.</div>`}`;
+
+  const save = async (patch, quiet) => {
+    const row = { ticker, ...patch, updated_by: me(), updated_at: new Date().toISOString() };
+    const { error } = await sb.from("company_notes").upsert(row);
+    if (error) { toast("Erreur : " + error.message); return false; }
+    Object.assign(note, row);
+    if (!quiet) toast("Enregistré");
+    return true;
+  };
+  box.querySelectorAll("[data-note]").forEach((ta) => {
+    let t;
+    const st = $(`#nf-${ta.dataset.note}-st`);
+    const grow = () => { ta.style.height = "auto"; ta.style.height = Math.max(64, ta.scrollHeight + 4) + "px"; };
+    grow();
+    ta.oninput = () => { grow(); st.textContent = "…"; clearTimeout(t); t = setTimeout(async () => { if (await save({ [ta.dataset.note]: ta.value }, true)) st.textContent = "enregistré"; }, 900); };
+  });
+  const saveList = async (l) => { await save({ checklist: l }, true); renderNotebook(ticker); };
+  box.querySelectorAll("[data-check]").forEach((cb) => (cb.onchange = () => { const l = list.map((x) => ({ ...x })); l[cb.dataset.check].ok = cb.checked; saveList(l); }));
+  $("#cl-reset").onclick = () => saveList(list.map((x) => ({ ...x, ok: false })));
+  $("#cl-add").onclick = () => {
+    openModal("Nouvelle étape", `<form class="form" id="step-form"><label>Étape<input name="t" required placeholder="Vérifier le carnet de commandes…"></label><div><button class="pill-btn">Ajouter</button></div></form>`);
+    $("#step-form").onsubmit = (e) => { e.preventDefault(); closeModal(); saveList([...list, { t: new FormData(e.target).get("t"), ok: false }]); };
+  };
+  $("#journal-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const body = new FormData(e.target).get("body").trim();
+    if (!body) return;
+    const { error } = await sb.from("company_journal").insert({ ticker, author: me(), body });
+    if (error) { toast("Erreur : " + error.message); return; }
+    renderNotebook(ticker);
+  };
+  box.querySelectorAll("[data-jdel]").forEach((b) => (b.onclick = async () => {
+    await q(sb.from("company_journal").delete().eq("id", b.dataset.jdel)); renderNotebook(ticker);
+  }));
 }
 
 function companyForm(c) {
