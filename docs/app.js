@@ -151,6 +151,7 @@ function go(view, sub = null, push = true) {
   const hash = "#" + view + (sub ? ":" + encodeURIComponent(sub) : "");
   if (push && location.hash !== hash) history.pushState(null, "", hash);
   closeMega(); closeSearch();
+  document.querySelector(".hero").classList.toggle("compact", view === "home");
   document.querySelectorAll(".main-nav button").forEach((b) => b.classList.toggle("active", (b.dataset.nav || b.dataset.mega) === view));
   document.querySelectorAll(".tabbar button").forEach((b) => b.classList.toggle("active", b.dataset.tab === view));
   ({ home: renderHome, feed: renderFeed, agenda: renderAgenda, companies: renderCompanies, settings: renderSettings })[view]?.();
@@ -207,9 +208,10 @@ function megaColumns() {
 }
 function openMega(section) {
   const cols = megaColumns();
-  const order = section === "companies" ? ["companies", "peers", "feed", "agenda"]
-    : section === "settings" ? ["settings", "feed", "agenda", "companies"] : ["feed", "agenda", "companies", "settings"];
+  // une seule rubrique : celle de l'onglet cliqué (le menu mobile garde tout)
+  const order = section === "companies" ? ["companies", "peers"] : section === "settings" ? ["settings"] : ["feed", "agenda", "companies", "settings"];
   $("#mega-cols").innerHTML = order.map((k) => cols[k]).join("");
+  $("#mega-cols").classList.toggle("single", !!section);
   $("#mega").classList.remove("hidden");
   document.body.style.overflow = "hidden";
   $("#mega-add-event")?.addEventListener("click", (e) => { e.preventDefault(); closeMega(); eventForm(); });
@@ -485,58 +487,93 @@ async function renderHome() {
   hero({
     crumbs: [`<a href="#" data-go="home">Ma journée</a>`],
     title: `${hour >= 18 ? "Bonsoir" : "Bonjour"} ${me()}`,
-    intro: longDate[0].toUpperCase() + longDate.slice(1) + ". L'essentiel sur vos sociétés : ce qui est prévu, ce qui a bougé, ce qui reste à lire et à traiter.",
-    chips: `<button class="chip" id="home-search">Rechercher</button><button class="chip" data-go="feed">Tout le fil</button><button class="chip" data-go="agenda">Agenda</button>`,
+    intro: longDate[0].toUpperCase() + longDate.slice(1) + ". Le tableau de bord de votre couverture.",
+    chips: `<button class="chip" id="home-search">Rechercher</button>`,
   });
   $("#home-search").onclick = openSearch;
-  $("#view").innerHTML = marketStrip() + `
+  $("#view").innerHTML = `<div class="stats" id="h-stats">${'<div class="stat"><span>&nbsp;</span><b>–</b></div>'.repeat(4)}</div>
+    <section class="home-sec"><h2>Votre couverture <a href="#" data-go="companies">Toutes les fiches</a></h2><div class="cards" id="h-cards">${'<div class="card skeleton" style="height:300px"></div>'.repeat(3)}</div></section>
     <div class="home-grid">
-      <section class="home-sec"><h2>Aujourd'hui et demain <a href="#" data-go="agenda">Agenda</a></h2><div class="rule"></div><div id="h-events"><div class="skeleton"></div></div></section>
-      <section class="home-sec"><h2>Mouvements du jour <a href="#" data-go="companies">Sociétés</a></h2><div class="rule"></div><div id="h-moves"></div></section>
+      <section class="home-sec"><h2>Les 7 prochains jours <a href="#" data-go="agenda">Agenda</a></h2><div class="rule"></div><div id="h-week"><div class="skeleton"></div></div></section>
+      <section class="home-sec"><h2>À traiter <span class="muted small" id="h-todo-count"></span></h2><div class="rule"></div><div id="h-todo"><div class="skeleton"></div></div></section>
     </div>
-    <section class="home-sec"><h2>À traiter <span class="muted small" id="h-todo-count"></span></h2><div class="rule"></div><div id="h-todo"><div class="skeleton"></div></div></section>
-    <section class="home-sec"><h2><span>Non lues sur vos sociétés</span><button id="h-read">Tout marquer comme lu</button></h2><div class="rule"></div><div id="h-unread"><div class="skeleton"></div><div class="skeleton"></div></div></section>
-    <div class="home-grid">
-      <section class="home-sec"><h2>Épinglées récemment</h2><div class="rule"></div><div id="h-pinned"></div></section>
-      <section class="home-sec"><h2>Cette semaine</h2><div class="rule"></div><div id="h-week"></div></section>
-    </div>`;
+    <section class="home-sec"><h2>Peers et marchés <a href="#" data-go="feed:peers">Fil des peers</a></h2><div class="rule"></div><div id="h-peers"></div></section>`;
 
-  // Mouvements : sociétés suivies triées par variation absolue, point accent si le seuil est franchi
-  const moves = state.companies.map((c) => ({ c, p: state.prices[c.ticker] })).filter((x) => x.p?.change_pct != null && x.p.date >= new Date(Date.now() - 4 * 864e5).toISOString().slice(0, 10))
-    .sort((a, b) => Math.abs(b.p.change_pct) - Math.abs(a.p.change_pct)).slice(0, 8);
-  $("#h-moves").innerHTML = moves.map(({ c, p }) => {
-    const v = Number(p.change_pct), alert = Math.abs(v) >= Number(c.price_alert_pct || 5);
-    return `<div class="move ${alert ? "alert" : ""}" data-go="companies:${esc(c.ticker)}" style="cursor:pointer"><span><b>${esc(c.name)}</b><small>${c.status === "covered" ? "couverture" : "peer"}</small></span>
-      <span class="num">${fmtNum(p.close)}</span><span class="pill ${dir(v)}">${fmtChg(v)}</span></div>`;
-  }).join("") || `<div class="empty">Pas encore de cours aujourd'hui.</div>`;
-
-  const in2 = new Date(Date.now() + 864e5).toISOString().slice(0, 10), in8 = new Date(Date.now() + 8 * 864e5).toISOString().slice(0, 10);
-  const since = new Date(Date.now() - 14 * 864e5).toISOString();
   const cov = covered().map((c) => c.ticker);
-  const [events, unreadRows, flagged] = await Promise.all([
+  const in8 = new Date(Date.now() + 8 * 864e5).toISOString().slice(0, 10);
+  const since = new Date(Date.now() - 14 * 864e5).toISOString();
+  const [events, recent, flagged, funds, unread] = await Promise.all([
     q(sb.from("events").select("*").gte("date", today).lte("date", in8).order("date").order("time")),
     cov.length ? q(sb.from("news").select("*").in("ticker", cov).gte("importance", 2).gte("published", since).order("published", { ascending: false }).limit(300)) : [],
-    qs(sb.from("news_flags").select("*, news(*)").order("updated_at", { ascending: false }).limit(200)),
+    qs(sb.from("news_flags").select("*, news(*)").eq("done", false).not("assignee", "is", null).order("updated_at", { ascending: false }).limit(50)),
+    qs(sb.from("fundamentals").select("ticker,data").in("ticker", cov)),
+    refreshUnread(),
   ]);
   if (state.view !== "home") return;
   flagged.forEach((f) => (state.flags[f.news_id] = { ...f, news: undefined }));
+  const fund = Object.fromEntries(funds.map((f) => [f.ticker, f.data || {}]));
+  const news = visibleNews(recent);
 
-  const soon = events.filter((e) => e.date <= in2);
-  const next = events.find((e) => e.date > in2);
-  $("#h-events").innerHTML = soon.map(eventRow).join("") ||
-    `<div class="empty">Rien de prévu aujourd'hui ni demain.${next ? ` Prochain : ${esc(EVENT_TYPES[next.type] || next.type)} ${esc(next.ticker ? nameOf(next.ticker) : "")} le ${dateFR(next.date)}.` : ""}</div>`;
-  $("#h-week").innerHTML = events.filter((e) => e.date > in2).map(eventRow).join("") || `<div class="empty">Semaine calme.</div>`;
+  // Chiffres clés
+  const unreadCov = cov.reduce((a, t) => a + (unread[t] || 0), 0);
+  const todo = flagged.filter((f) => f.news);
+  const mine = todo.filter((f) => f.assignee === me()).length;
+  const alerts = state.companies.filter((c) => { const p = state.prices[c.ticker]; return p?.change_pct != null && p.date >= today && Math.abs(p.change_pct) >= Number(c.price_alert_pct || 5); });
+  const nextE = cov.map((t) => state.nextEarnings[t]).filter(Boolean).sort((a, b) => a.date.localeCompare(b.date))[0];
+  $("#h-stats").innerHTML = `
+    <div class="stat ${unreadCov ? "hot" : ""}" data-go="feed"><span>Sujets non lus</span><b>${unreadCov}</b><small>sur vos sociétés couvertes</small></div>
+    <div class="stat ${mine ? "hot" : ""}" id="st-todo"><span>À traiter</span><b>${todo.length}</b><small>${mine} pour vous</small></div>
+    <div class="stat ${alerts.length ? "hot" : ""}" ${alerts[0] ? `data-go="companies:${esc(alerts[0].ticker)}"` : ""}><span>Seuils franchis aujourd'hui</span><b>${alerts.length}</b><small>${alerts.length ? esc(alerts.map((c) => c.name).join(", ")) : "aucun mouvement anormal"}</small></div>
+    <div class="stat" ${nextE ? `data-go="companies:${esc(nextE.ticker)}"` : ""}><span>Prochains résultats</span><b>${nextE ? "J-" + daysTo(nextE.date) : "–"}</b><small>${nextE ? `${esc(nameOf(nextE.ticker))}, ${dateFR(nextE.date)}` : "aucune date connue"}</small></div>`;
+  $("#st-todo").onclick = () => document.getElementById("h-todo").scrollIntoView({ behavior: "smooth", block: "center" });
 
-  const todo = flagged.filter((f) => f.assignee && !f.done && f.news).sort((a, b) => (b.assignee === me()) - (a.assignee === me()));
-  $("#h-todo-count").textContent = todo.length ? `${todo.filter((f) => f.assignee === me()).length} pour vous, ${todo.length} au total` : "";
-  $("#h-todo").innerHTML = todo.length ? todo.map((f) => newsRow(f.news, { date: true })).join("") : `<div class="empty">Rien à traiter. Utilisez l'icône personne sur une news pour l'assigner à ${esc(TEAM.join(" ou "))}.</div>`;
+  // Une carte par société couverte
+  $("#h-cards").innerHTML = covered().map((c) => {
+    const t = c.ticker, p = state.prices[t], f = fund[t] || {}, chg = p?.change_pct == null ? null : Number(p.change_pct);
+    const h = state.hist[t] || [], m1 = h.length > 2 ? (h.at(-1).close / h[Math.max(0, h.length - 22)].close - 1) * 100 : null;
+    const up = f.target && p?.close ? (f.target / p.close - 1) * 100 : null;
+    const ne = state.nextEarnings[t], n = news.find((x) => x.ticker === t), u = unread[t] || 0;
+    const todoC = todo.filter((x) => x.ticker === t).length;
+    return `<div class="card" data-go="companies:${esc(t)}">
+      <div class="card-head"><h3>${esc(c.name)}</h3><small>${esc(t)}</small></div>
+      <div class="card-price"><b>${p?.close != null ? fmtNum(p.close) : "–"}</b><span class="pill ${dir(chg)}">${chg == null ? "–" : fmtChg(chg)}</span></div>
+      ${sparkline(t)}
+      <div class="card-kpis"><div><span>1 mois</span><b class="chg ${dir(m1)}">${m1 == null ? "–" : (m1 > 0 ? "+" : "") + fmtNum(m1, 1) + " %"}</b></div>
+        <div><span>Potentiel</span><b>${up == null ? "–" : (up > 0 ? "+" : "") + fmtNum(up, 0) + " %"}</b></div>
+        <div><span>PER 12 m</span><b>${fmtX(f.pe_fwd)}</b></div></div>
+      <div class="card-news">${n ? `<small>${esc(srcLabel(n))} · ${fmtShort(n.published)}</small>${esc(cleanTitle(n))}` : `<small>Dernière info</small>Rien d'important ces 14 derniers jours.`}</div>
+      <div class="card-foot">${u ? `<span class="tag blue" data-go="feed:${esc(t)}">${u} non lu${u > 1 ? "s" : ""}</span>` : `<span class="tag">À jour</span>`}
+        ${todoC ? `<span class="tag warn">${todoC} à traiter</span>` : ""}
+        ${ne ? `<span class="tag">Résultats ${dateFR(ne.date)} · J-${daysTo(ne.date)}</span>` : ""}</div></div>`;
+  }).join("") || `<div class="empty">Ajoutez une société couverte pour remplir le tableau de bord.</div>`;
 
-  const unread = visibleNews(unreadRows).filter(isUnread);
-  $("#h-unread").innerHTML = unread.length ? newsListHtml(unread.slice(0, 60), { byDay: true }) : `<div class="empty">Vous êtes à jour sur vos sociétés.</div>`;
-  $("#h-read").onclick = async () => { await markRead(state.companies.map((c) => c.ticker)); toast("Tout est marqué comme lu"); renderHome(); };
+  // Agenda des 7 jours, en lignes compactes
+  $("#h-week").innerHTML = events.map((e) => {
+    const co = state.companies.find((c) => c.ticker === e.ticker);
+    const what = e.type === "CUSTOM" ? esc(e.title) : e.ticker ? esc(nameOf(e.ticker)) : esc(e.title);
+    const d = e.date === today ? "Aujourd'hui" : daysTo(e.date) === 1 ? "Demain" : dateFR(e.date, { weekday: "short", day: "numeric" });
+    return `<div class="mini ${co?.status === "covered" ? "covered" : ""}" ${e.ticker ? `data-go="companies:${esc(e.ticker)}"` : `data-go="agenda"`}>
+      <span class="when">${d}${e.time ? " · " + e.time.slice(0, 5) : ""}</span><span class="what">${what}<small>${EVENT_TYPES[e.type] || e.type}${e.ticker && !e.confirmed ? " · date estimée" : ""}</small></span></div>`;
+  }).join("") || `<div class="empty">Semaine calme : aucun résultat ni banque centrale.</div>`;
 
-  const pinned = flagged.filter((f) => f.pinned && f.news).slice(0, 6);
-  $("#h-pinned").innerHTML = pinned.length ? pinned.map((f) => newsRow(f.news, { date: true })).join("") : `<div class="empty">Épinglez une news (icône marque-page) pour la garder dans le dossier de la société.</div>`;
+  // À traiter, en lignes compactes
+  const sorted = todo.sort((a, b) => (b.assignee === me()) - (a.assignee === me()));
+  $("#h-todo-count").textContent = todo.length ? `${mine} pour vous` : "";
+  $("#h-todo").innerHTML = sorted.map((f) => `<div class="mini" data-news="${esc(f.news_id)}">
+      <span class="when"><b>${esc(f.assignee)}</b></span><span class="what"><a href="${esc(f.news.url)}" target="_blank" rel="noopener">${esc(cleanTitle(f.news))}</a>
+      <small>${esc(nameOf(f.ticker))}${f.comment ? " · " + esc(f.comment) : ""}</small></span><button class="pill-btn light" data-act="done" style="padding:4px 12px;font-size:13px">Fait</button></div>`).join("") ||
+    `<div class="empty">Rien à traiter. Sur une news, l'icône personne permet de l'assigner à ${esc(TEAM.join(" ou "))}.</div>`;
+  sorted.forEach((f) => (state.newsById[f.news_id] = f.news));
+
+  // Peers et indices : une ligne chacun
+  const rows = [...Object.keys(INDEX_NAMES), ...peers().map((c) => c.ticker)].filter((t) => state.prices[t]?.change_pct != null)
+    .sort((a, b) => Math.abs(state.prices[b].change_pct) - Math.abs(state.prices[a].change_pct));
+  $("#h-peers").innerHTML = `<div class="home-grid" style="gap:0 40px">${[rows.slice(0, Math.ceil(rows.length / 2)), rows.slice(Math.ceil(rows.length / 2))].map((col) => `<div>${col.map((t) => {
+    const v = Number(state.prices[t].change_pct), c = state.companies.find((x) => x.ticker === t);
+    const alert = c && Math.abs(v) >= Number(c.price_alert_pct || 5);
+    return `<div class="move ${alert ? "alert" : ""}" ${c ? `data-go="companies:${esc(t)}"` : ""} style="${c ? "cursor:pointer" : ""}"><span><b>${esc(nameOf(t))}</b><small>${INDEX_NAMES[t] ? "indice" : "peer"}</small></span>
+      <span class="num">${fmtNum(state.prices[t].close, INDEX_NAMES[t] ? 0 : 2)}</span><span class="pill ${dir(v)}">${fmtChg(v)}</span></div>`;
+  }).join("")}</div>`).join("")}</div>`;
 }
 
 // ------------------------------------------------------------------ AGENDA
