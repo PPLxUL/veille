@@ -1,5 +1,5 @@
 // Service worker de Vela : notifications push + fonctionnement hors ligne de base.
-const CACHE = "vela-v8";
+const CACHE = "vela-v9";
 const SHELL = ["./", "index.html", "styles.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon-192.png"];
 
 self.addEventListener("install", (e) => {
@@ -17,7 +17,8 @@ self.addEventListener("fetch", (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== "GET" || url.origin !== location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // no-cache : le navigateur revalide toujours auprès du serveur, la nouvelle version arrive tout de suite
+    fetch(e.request.url, { cache: "no-cache", credentials: "same-origin" })
       .then((r) => {
         const copy = r.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
