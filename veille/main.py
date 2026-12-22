@@ -27,7 +27,7 @@ from .store import get_store
 ROOT = Path(__file__).resolve().parent.parent
 PARIS = ZoneInfo("Europe/Paris")
 CATEGORY_FR = {"ma": "M&A", "guidance": "Guidance", "resultats": "Résultats", "dirigeants": "Dirigeants",
-               "notation": "Analystes / notation", "contrat": "Contrat", "capital": "Capital / dividende",
+               "notation": "Analystes / notation", "contrat": "Contrat", "investissement": "Investissement", "capital": "Capital / dividende",
                "juridique": "Juridique", "restructuration": "Restructuration", "evenement": "Événement", "autre": "Autre"}
 
 
@@ -91,7 +91,7 @@ def run_news(cfg, store):
             except ValueError:
                 recent = True
             if recent and it["importance"] >= 2:
-                notify.dispatch(store, "news", it["id"], f"{c['name']} · {CATEGORY_FR[it['category']]}",
+                notify.dispatch(store, "news", it["id"], f"{c['name']} · {CATEGORY_FR.get(it['category'], 'Info')}",
                                 it["title"], it["url"],
                                 {"ticker": c["ticker"], "status": c.get("status"), "category": it["category"],
                                  "importance": it["importance"], "source": it["source"], "publisher": it.get("publisher")})
