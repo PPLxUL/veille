@@ -187,6 +187,7 @@ $("#refresh").onclick = async () => {
   try { await loadCompanies(); go(state.view, state.sub, false); toast("Actualisé"); }
   finally { $("#refresh").classList.remove("spin"); }
 };
+window.addEventListener("scroll", () => document.querySelector(".site-header")?.classList.toggle("scrolled", window.scrollY > 4), { passive: true });
 $("#util-ics").onclick = (e) => { e.preventDefault(); copyIcs(); };
 
 function megaColumns() {
@@ -304,10 +305,11 @@ function newsRow(n, opts = {}) {
   const official = OFFICIAL.has(n.source), f = state.flags[n.id] || {};
   const when = n.published ? (opts.date ? `${fmtShort(n.published)} · ${fmtTime(n.published)}` : fmtTime(n.published)) : "";
   const todo = f.assignee && !f.done;
-  return `<div class="news imp-${n.importance} ${f.pinned ? "pinned" : ""}" data-news="${esc(n.id)}">
+  const col = !n.published ? "" : opts.date ? new Date(n.published).toLocaleDateString("fr-FR", { day: "numeric", month: "short", timeZone: "Europe/Paris" }) : fmtTime(n.published);
+  return `<div class="news imp-${n.importance} ${f.pinned ? "pinned" : ""}" data-news="${esc(n.id)}" data-time="${esc(col)}">
     <div class="meta"><span class="imp"></span><b>${esc(nameOf(n.ticker))}</b><i>·</i>
       <span class="${official ? "official" : ""}">${esc(srcLabel(n))}</span><i>·</i><span>${esc(CATEGORIES[n.category] || n.category)}</span>
-      <i>·</i><span class="num">${when}</span>${isUnread(n) ? `<span class="new">Nouveau</span>` : ""}
+${isUnread(n) ? `<span class="new" title="Non lu">Nouveau</span>` : ""}
       <span class="acts ${f.pinned || todo ? "on" : ""}">
         <button data-act="pin" class="${f.pinned ? "on" : ""}" title="${f.pinned ? "Retirer du dossier" : "Épingler dans le dossier de la société"}" aria-label="Épingler">${ICON_PIN}</button>
         <button data-act="assign" class="${todo ? "on" : ""}" title="À traiter par…" aria-label="Assigner">${ICON_ASSIGN}</button></span></div>
@@ -319,7 +321,7 @@ async function saveFlag(n, patch) {
   const { error } = await sb.from("news_flags").upsert(row);
   if (error) { toast(/relation|exist|schema/i.test(error.message) ? "Lancez d'abord le fichier SQL 004 dans Supabase" : "Erreur : " + error.message); return false; }
   state.flags[n.id] = row;
-  document.querySelectorAll(`[data-news="${CSS.escape(n.id)}"]`).forEach((el) => (el.outerHTML = newsRow(n, { date: el.querySelector(".num")?.textContent.includes(" · ") })));
+  document.querySelectorAll(`[data-news="${CSS.escape(n.id)}"]`).forEach((el) => (el.outerHTML = newsRow(n, { date: /[a-z]/i.test(el.dataset.time || "") })));
   return true;
 }
 document.addEventListener("click", async (e) => {
@@ -896,7 +898,7 @@ async function renderNotebook(ticker) {
         <div class="checklist">${list.map((x, i) => `<label class="${x.ok ? "ok" : ""}"><input type="checkbox" data-check="${i}" ${x.ok ? "checked" : ""}><span>${esc(x.t)}</span></label>`).join("")}</div>
         <div class="actions" style="margin-top:12px"><button class="pill-btn light" id="cl-reset">Remettre à zéro</button><button class="pill-btn outline" id="cl-add">Ajouter une étape</button></div></section>
       <section><div class="subhead">Journal</div>
-        <form class="journal-form" id="journal-form"><textarea name="body" rows="1" placeholder="Note datée : appel IR, idée, chiffre à retenir…" required></textarea><button class="pill-btn">Ajouter</button></form>
+        <form class="journal-form" id="journal-form"><textarea name="body" rows="1" placeholder="Nouvelle note…" required></textarea><button class="pill-btn">Ajouter</button></form>
         ${journal.map((j) => `<div class="journal-entry"><div class="meta"><b>${esc(j.author || "")}</b><span>${ago(j.created_at)}</span>
           ${j.author === me() ? `<button data-jdel="${esc(j.id)}">Supprimer</button>` : ""}</div><p>${esc(j.body)}</p></div>`).join("") || `<div class="empty small">Aucune note pour l'instant.</div>`}</section>
     </div>
